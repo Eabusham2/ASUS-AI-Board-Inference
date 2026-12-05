@@ -10,6 +10,21 @@ services:
     init: true
     devices:
       - /dev/synap:/dev/synap
+    # The board's /dev/synap is root-only (crw-------), so the worker (uid 1001) could not
+    # open it. Start as root just long enough to give group 1001 access to this container's
+    # copy of the device node, then drop to uid 1001 for good. The host's node is untouched.
+    user: '0:0'
+    entrypoint:
+      - /opt/venv/bin/python
+      - -c
+      - |
+        import os
+        try:
+            os.chown('/dev/synap', 0, 1001); os.chmod('/dev/synap', 0o660)
+        except OSError as exc:
+            print('NPU device permission fix skipped:', exc, flush=True)
+        os.setgroups([]); os.setgid(1001); os.setuid(1001)
+        os.execv('/opt/venv/bin/python', ['/opt/venv/bin/python', '/app/npu_worker.py'])
     read_only: true
     tmpfs:
       - /tmp:size=32m,mode=1777
@@ -25,6 +40,7 @@ services:
       - npu_state:/data
     mem_limit: 400m
     cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]   # only for the start-up step above; all are gone after the drop
     security_opt: [no-new-privileges:true]
     networks: [bonnet]
 
@@ -47,7 +63,7 @@ services:
       BONSAI_API_KEY: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
       BONSAI_NPU_TOKEN: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
       BONSAI_NPU_URL: http://npu:8090
-      BONSAI_REQUIRE_NPU: 'true'
+      BONSAI_REQUIRE_NPU: 'false'      # NPU retrieval is used when it works; chat never depends on it
       BONSAI_CONTEXT: '65536'          # enforced: the app refuses any other value
       BONSAI_MIN_START_MB: '2100'      # free RAM + free swap needed to load; the app refuses < 1700
       BONSAI_COUNT_SWAP: 'true'        # 'false' = original RAM-only checks

@@ -31,7 +31,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 | NPU container memory | 400m |
 | Bonsai threads | 3 |
 | Bonsai / NPU idle unload | 120 s / 10 s |
-| NPU required | Yes |
+| NPU | Optional: used for retrieval when it works, chat never depends on it (`BONSAI_REQUIRE_NPU: 'false'`) |
 
 ## How the memory checks count swap
 
@@ -40,11 +40,17 @@ Usable memory = free RAM (`MemAvailable`) + free swap. zram stores its pages com
 - **Bonsai start guard and chat pre-check:** loads only if usable memory is at least `BONSAI_MIN_START_MB`.
 - **Bonsai emergency stop:** unloads the model if usable memory drops under 350 MiB or 95% of RAM + swap is in use.
 - **Bonsai container check:** compares the container's RAM + swap use with its RAM + swap limit. If the kernel doesn't cap swap per container, this check is skipped and the emergency stop still applies.
-- **NPU worker:** the load check (`NPU_MIN_AVAILABLE_MB`) and its emergency unload use the same figure. Without this, the NPU would refuse to run while Bonsai was using swap, and chat would fail because the NPU is required.
+- **NPU worker:** the load check (`NPU_MIN_AVAILABLE_MB`) and its emergency unload use the same figure. Without this, the NPU would turn itself off whenever Bonsai was using swap.
 
 Example from the board: 869 MiB free RAM + 1,021 MiB (half of the free zram) + 3,072 MiB swap file = 4,962 MiB usable, which passes the 2,100 MiB start guard.
 
 Model data that ends up in swap is slower to use, especially on the flash swap file. Set `BONSAI_COUNT_SWAP` and `NPU_COUNT_SWAP` to `'false'` to go back to the original RAM-only checks.
+
+## NPU access
+
+The board's `/dev/synap` is `crw------- root root`: only root can open it, so the NPU worker (uid 1001) failed with `E:SyNAP: init(): Failed to initialize synap device`. In `compose.yaml` the NPU container now starts as root with only `CHOWN`, `SETGID` and `SETUID`, gives group 1001 access to the container's own copy of the device node, then drops to uid 1001 with no capabilities before the worker starts. The host's `/dev/synap` is not changed.
+
+The NPU is optional (`BONSAI_REQUIRE_NPU: 'false'`). When it works, chat uses it for retrieval. When it doesn't, Bonsai logs `NPU unavailable; explicit optional mode allows CPU only` and answers anyway. Set it to `'true'` only if replies must never go out without NPU retrieval.
 
 ## Settings the app enforces
 

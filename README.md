@@ -27,7 +27,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 | Emergency stop | under 350 MiB free, or 95% used, of RAM + swap |
 | Swap counting | on (`BONSAI_COUNT_SWAP`, `NPU_COUNT_SWAP`) |
 | zram credit | 50% of zram's free space (`BONSAI_ZRAM_CREDIT`, `NPU_ZRAM_CREDIT`) |
-| Model weights | Locked in RAM with `--mlock` (`BONSAI_MLOCK`, needs `ulimits: memlock: -1`) |
+| Model weights | Locked in RAM with `--load-mode mmap+mlock` (`BONSAI_MLOCK`, needs `ulimits: memlock: -1`) |
 | Bonsai container memory | 2400m RAM + up to 2400m swap for the KV cache (`memswap_limit: 4800m`) |
 | NPU container memory | 400m |
 | Bonsai threads | 3 |
@@ -39,7 +39,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 
 At 65,536 tokens the model needs about 3.8 GB: 1.27 GB of weights plus about 2.5 GiB of Q4 KV cache. That's more than the board's 3.4 GB of RAM, so not all of it can stay in RAM. v7.2.3 decides what does:
 
-- **Weights:** locked in RAM with `--mlock`. They can never be swapped out or dropped and re-read from flash. Before this, the 2400m container limit kept evicting them, which made replies crawl (about 0.5 tokens/s).
+- **Weights:** locked in RAM with `--load-mode mmap+mlock` (this PrismML llama-server build has no `--mlock` flag; the supervisor picks the option the binary's `--help` lists). They can never be swapped out or dropped and re-read from flash. Before this, the 2400m container limit kept evicting them, which made replies crawl (about 0.5 tokens/s).
 - **KV cache:** llama.cpp reserves room for the full context, but a chat only uses the part it has filled. That part stays in RAM, and the untouched rest is what sits in swap. A chat only starts using swap once it grows past what fits, about 20,000 tokens.
 
 The `/status` page reports `model_memory`: RAM, locked weights and swap used by the model. The log shows a line like this after loading, and again whenever the model's swap use changes:
@@ -192,11 +192,11 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.3`). CI runs the patch tests, builds all seven contexts in order, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.4`). CI runs the patch tests, builds all seven contexts in order, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
 
 Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
 
-Earlier tags: `v7.2.1` (configuration only), `v7.2.1-build.1` (v7.2.1 images) and `v7.2.2` (swap-aware images).
+Earlier tags: `v7.2.1` (configuration only), `v7.2.1-build.1` (v7.2.1 images) and `v7.2.2` (swap-aware images). Don't use the `v7.2.3` release: its Bonsai image passes `--mlock`, which this llama-server rejects, so the model won't start. `v7.2.3-fix.1` replaces it.
 
 A successful CI build doesn't test the SyNAP NPU or inference on real hardware. Verify those on the board.
 
@@ -210,4 +210,4 @@ python3 images/cpu-v7.2.3/tests/run_model_in_ram_test.py
 python3 images/npu-v4.1/tests/run_swap_npu_test.py
 ```
 
-The v7.2.2 test rebuilds the app from the original v7 → v7.1 → v7.2.1 sources, applies the swap patch and checks the start guard, watchdog, container check and startup log against the board's real memory numbers. The v7.2.3 test adds that patch and checks `--mlock`, the model memory reporting and the NPU timeout and skip. The v4.1 test does the same for the NPU worker.
+The v7.2.2 test rebuilds the app from the original v7 → v7.1 → v7.2.1 sources, applies the swap patch and checks the start guard, watchdog, container check and startup log against the board's real memory numbers. The v7.2.3 test adds that patch and checks the weight-locking option, the model memory reporting and the NPU timeout and skip. The v4.1 test does the same for the NPU worker.

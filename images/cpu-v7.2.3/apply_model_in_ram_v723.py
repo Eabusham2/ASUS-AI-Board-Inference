@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Bonsai v7.2.2 -> v7.2.3: keep the model in RAM, report where it lives, stop NPU stalls.
 
-1. llama-server gets --mlock (BONSAI_MLOCK, default true): the 1.27 GB of model weights
-   are locked in RAM and can never be swapped out or evicted and re-read from flash.
-   Needs the container's memlock ulimit raised (compose: ulimits memlock -1).
+1. The model weights are locked in RAM (BONSAI_MLOCK, default true): llama-server gets
+   --load-mode mmap+mlock (the PrismML build's option; older builds use --mlock, picked
+   from --help before each launch). The 1.27 GB of weights can then never be swapped out
+   or evicted and re-read from flash. Needs the memlock ulimit raised (compose: -1).
 2. /status gains model_memory (RAM, locked, swap of the llama-server process), and the
    log shows "MODEL MEMORY: ..." after loading and whenever its swap use changes.
 3. Optional NPU (BONSAI_REQUIRE_NPU=false): retrieval times out after BONSAI_NPU_TIMEOUT
@@ -49,10 +50,17 @@ sup = replace(sup, "NPU_KEY = os.environ.get('BONSAI_NPU_TOKEN',API_KEY)\n",
 sup = replace(sup, """                '--presence-penalty','1.0','--repeat-penalty','1.0','--repeat-last-n','64'])
     return cmd
 """, """                '--presence-penalty','1.0','--repeat-penalty','1.0','--repeat-last-n','64'])
-    if MLOCK:
-        cmd.append('--mlock')  # keep the model weights resident: never swapped or evicted
+    if MLOCK:  # keep the model weights resident: never swapped or evicted
+        cmd.extend(STATE.get('mlock_args', ['--load-mode', 'mmap+mlock']))
     return cmd
-""", label='mlock flag')
+""", label='Lock option')
+sup = replace(sup, "        output = help_result.stdout + help_result.stderr\n",
+    "        output = help_result.stdout + help_result.stderr\n"
+    "        STATE['mlock_args'] = (['--load-mode', 'mmap+mlock'] if '--load-mode' in output\n"
+    "                               else ['--mlock'] if '--mlock' in output else [])\n"
+    "        if MLOCK and not STATE['mlock_args']:\n"
+    "            log('WARNING: llama-server has no --load-mode or --mlock option; model weights are NOT locked')\n",
+    label='Pick lock option from --help')
 
 # ---- 2. model memory reporting ----------------------------------------------------------
 sup = replace(sup, "def snapshot(force=False):\n", '''def model_mem():
@@ -151,4 +159,4 @@ for filename, body in [(supfile, sup), (authfile, auth)]:
     ast.parse(body, filename=str(filename))
 supfile.write_text(sup)
 authfile.write_text(auth)
-print('BONSAI V7.2.3 PATCH OK: model weights locked in RAM, model memory reporting, NPU timeout + skip')
+print('BONSAI V7.2.3 PATCH OK: model weights locked in RAM (--load-mode mmap+mlock), model memory reporting, NPU timeout + skip')

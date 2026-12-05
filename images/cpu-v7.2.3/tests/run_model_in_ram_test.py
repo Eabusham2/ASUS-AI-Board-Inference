@@ -39,10 +39,20 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.modules.pop('supervisor', None)
         return importlib.import_module('supervisor')
 
-    # 1. --mlock is on by default, off with BONSAI_MLOCK=false
+    # 1. weights locked by default with the option the binary's --help offers; off with BONSAI_MLOCK=false
     s = load()
-    assert s.model_args('/bin/llama-server')[-1] == '--mlock'
-    assert '--mlock' not in load(BONSAI_MLOCK='false').model_args('/bin/llama-server')
+    assert s.model_args('/bin/llama-server')[-2:] == ['--load-mode', 'mmap+mlock']
+    s.STATE['mlock_args'] = ['--mlock']; assert s.model_args('/bin/llama-server')[-1] == '--mlock'
+    s.STATE['mlock_args'] = []; assert s.model_args('/bin/llama-server')[-1] != '--mlock'
+    args = load(BONSAI_MLOCK='false').model_args('/bin/llama-server')
+    assert '--mlock' not in args and 'mmap+mlock' not in args
+    # the choice is made from the real --help text before launch
+    src = (app / 'supervisor.py').read_text()
+    assert "STATE['mlock_args'] = (['--load-mode', 'mmap+mlock'] if '--load-mode' in output" in src
+    assert src.index("STATE['mlock_args'] = (") < src.index('proc = subprocess.Popen(model_args(binary)')
+    prism_help = '-lm, --load-mode MODE  model loading mode (default: auto)'
+    picked = (['--load-mode', 'mmap+mlock'] if '--load-mode' in prism_help else ['--mlock'] if '--mlock' in prism_help else [])
+    assert picked == ['--load-mode', 'mmap+mlock']
 
     # 2. NPU timeout / skip defaults follow BONSAI_REQUIRE_NPU
     s = load(BONSAI_REQUIRE_NPU='false'); assert (s.NPU_TIMEOUT, s.NPU_RETRY_SECONDS) == (8, 300)
@@ -88,4 +98,4 @@ with tempfile.TemporaryDirectory() as tmp:
     exec(m.group(1).strip(), {'core': core})
     assert out == ['Model weights locked in RAM (mlock); NPU optional: 8 s timeout, skipped 300 s after a failure'], out
 
-print('PASS: v7.2.3 --mlock, model memory reporting/logging, optional NPU timeout + skip')
+print('PASS: v7.2.3 weights locked (load-mode mmap+mlock), model memory reporting/logging, optional NPU timeout + skip')

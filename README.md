@@ -1,56 +1,118 @@
 # ASUS-AI-Board-Infrencd
 
-Bonsai 4B inference on the ASUS AI Board (ARM64), with a MiniLM retrieval service using the SyNAP NPU.
+Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64), with MiniLM retrieval on the SyNAP NPU, deployed through Portainer.
 
-**Latest configuration-only checkpoint (not a complete image release):** [v7.2.1](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases/tag/v7.2.1).
+**Current version: v7.2.2.** Bonsai's memory checks now count swap (the board's zram and swap file) as well as free RAM, so the model can load at 65,536 context when free RAM alone is short. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
 
-The original November 14, 2026 Docker build contexts are restored verbatim under `images/`, with their complete build dependency chain. The ARM64 release workflow builds both images. Existing Bonsai model weights and persistent state remain external.
+## What's in this repo
+
+| Path | What it is |
+| --- | --- |
+| [`compose.yaml`](compose.yaml) | The Portainer stack: Bonsai 4B + NPU worker |
+| [`board/aiboard-swap.yml`](board/aiboard-swap.yml) | The board's swap stack: 2 GB zram + 3 GB swap file on flash |
+| [`images/`](images/) | Docker build contexts, built in the order in [`images/build-order.txt`](images/build-order.txt) |
+| [`scripts/build-images.sh`](scripts/build-images.sh) | Builds every image on an ARM64 Docker host and exports the two final images |
+| [`.github/workflows/release.yml`](.github/workflows/release.yml) | CI: runs the patch tests, builds the images, publishes a release |
+
+Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY` secret.
 
 ## Configuration
 
 | Setting | Value |
 | --- | --- |
-| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http` |
-| NPU image | `bonsai-minilm-synap-arm64:v4` |
-| Context | 65,536 tokens |
-| Minimum available memory to start Bonsai | 2,100 MB |
-| Emergency available-memory threshold | 350 MB |
-| Emergency memory-used threshold | 95% |
-| Bonsai / NPU container memory limits | 2400m / 400m |
+| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.2-swap-aware` |
+| NPU image | `bonsai-minilm-synap-arm64:v4.1-swap-aware` |
+| Context | 65,536 tokens (enforced) |
+| Memory needed to start Bonsai | 2,100 MiB of free RAM + free swap (`BONSAI_MIN_START_MB`) |
+| Emergency stop | under 350 MiB free, or 95% used, of RAM + swap |
+| Swap counting | on (`BONSAI_COUNT_SWAP`, `NPU_COUNT_SWAP`) |
+| zram credit | 50% of zram's free space (`BONSAI_ZRAM_CREDIT`, `NPU_ZRAM_CREDIT`) |
+| Bonsai container memory | 2400m RAM + up to 2400m swap (`memswap_limit: 4800m`) |
+| NPU container memory | 400m |
 | Bonsai threads | 3 |
-| Bonsai / NPU idle timers | 120 s / 10 s |
+| Bonsai / NPU idle unload | 120 s / 10 s |
 | NPU required | Yes |
 
-The supplied v7.2.1 checkpoint identifies v7.1 source compatibility fixes, PrismML sampling and the Thinking tick. The existing configuration is otherwise retained.
+## How the memory checks count swap
 
-**Keep `BONSAI_MIN_START_MB` at `'2100'` with the 65,536-token context.** Lowering it to `'1200'` makes Bonsai exit at startup with `Unsafe model memory thresholds` and restart in a loop: Portainer shows it as running, but it has no IP address and port 18080 never opens.
+Usable memory = free RAM (`MemAvailable`) + free swap. zram stores its pages compressed in RAM, so only half of its free space counts. A swap file or partition counts in full. Every memory check uses this figure:
+
+- **Bonsai start guard and chat pre-check:** loads only if usable memory is at least `BONSAI_MIN_START_MB`.
+- **Bonsai emergency stop:** unloads the model if usable memory drops under 350 MiB or 95% of RAM + swap is in use.
+- **Bonsai container check:** compares the container's RAM + swap use with its RAM + swap limit. If the kernel doesn't cap swap per container, this check is skipped and the emergency stop still applies.
+- **NPU worker:** the load check (`NPU_MIN_AVAILABLE_MB`) and its emergency unload use the same figure. Without this, the NPU would refuse to run while Bonsai was using swap, and chat would fail because the NPU is required.
+
+Example from the board: 869 MiB free RAM + 1,021 MiB (half of the free zram) + 3,072 MiB swap file = 4,962 MiB usable, which passes the 2,100 MiB start guard.
+
+Model data that ends up in swap is slower to use, especially on the flash swap file. Set `BONSAI_COUNT_SWAP` and `NPU_COUNT_SWAP` to `'false'` to go back to the original RAM-only checks.
+
+## Settings the app enforces
+
+At startup Bonsai exits, then restarts in a loop, if any of these is true. Portainer still shows the container as running, but it has no IP address and port 18080 never opens.
+
+| Condition | Log message |
+| --- | --- |
+| `BONSAI_API_KEY` shorter than 24 characters | `Internal BONSAI_API_KEY must have 24+ characters` |
+| `BONSAI_CONTEXT` not 65536 | `The preserved Bonsai context target must remain 65536` |
+| `BONSAI_MIN_START_MB` under 1700, `BONSAI_EMERGENCY_AVAIL_MB` under 250, or `BONSAI_EMERGENCY_USED_PCT` outside 90–99 | `Unsafe model memory thresholds` |
+| Model file missing or the wrong size | `Verified imported GGUF not found` |
+
+The NPU worker exits if `NPU_SHARED_TOKEN` (the same `BONSAI_API_KEY`) is shorter than 24 characters.
 
 ## Prerequisites
 
 - ASUS AI Board running ARM64 Docker and Portainer, with `/dev/synap` available.
-- Both local Docker images listed above.
-- Existing model, chat/auth and NPU data volumes (listed below).
-- The existing `BONSAI_API_KEY` stack environment variable. Keep the actual secret out of GitHub.
-- The configured host LAN IP must be present on the Docker host.
+- The swap stack from [`board/aiboard-swap.yml`](board/aiboard-swap.yml), deployed in Portainer as `aiboard-swap`. Without swap, v7.2.2 behaves like v7.2.1.
+- The images, either built on the board from the existing v7.2.1 and v4 images or loaded from a release (see below).
+- The model file in the `asus_bonsai_models_local` volume: `Ternary-Bonsai-2-4B-PQ2_0-MTP-Q8_0.gguf`, 1,274,642,176 bytes, SHA-256 `0acf517de1dc3d85c403a60df6b8b07a4878ac174f368d4390be98406a4d6c0d`.
+- A `BONSAI_API_KEY` stack environment variable of 24+ characters, set in Portainer. Never commit it.
+- The host LAN IP in `compose.yaml` (`192.168.50.133`) present on the Docker host.
 
-Optional read-only checks on the Docker host:
+**First login:** on a new, empty `asus_bonsai_chat_auth` volume the PIN is `1140`, and you must change it at first sign-in. An existing install keeps its own PIN.
+
+## Update the board to v7.2.2
+
+Before you start, save a copy of the current stack YAML and environment variables in Portainer.
+
+### Option A: build on the board (recommended)
+
+This patches the exact images already on the board and downloads nothing.
+
+1. On a computer, make the two build archives from this repo:
+   ```sh
+   tar -C images/cpu-v7.2.2 -cf bonsai-cpu-v7.2.2.tar Dockerfile apply_swap_v722.py
+   tar -C images/npu-v4.1 -cf bonsai-npu-v4.1.tar Dockerfile apply_swap_npu_v41.py
+   ```
+2. In Portainer, go to **Images → Build a new image**. Name it `bonsai2-prism-guarded-arm64:v7.2.2-swap-aware`, choose **Upload**, select `bonsai-cpu-v7.2.2.tar` and click **Build the image**.
+3. Do the same with the name `bonsai-minilm-synap-arm64:v4.1-swap-aware` and `bonsai-npu-v4.1.tar`.
+4. Open **Stacks → (your Bonsai stack) → Editor**, replace the contents with [`compose.yaml`](compose.yaml), keep `BONSAI_API_KEY` (and `BONSAI_REMOTE_PORT` if you set one), and click **Update the stack**. Leave image re-pulling off: these are local images.
+
+### Option B: load the release images
+
+Download the assets from the latest release, then:
 
 ```sh
-docker image inspect bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http
-docker image inspect bonsai-minilm-synap-arm64:v4
-docker volume inspect asus_bonsai_models_local asus_bonsai_npu_notes asus_bonsai_chat_auth
-ls -l /dev/synap
+sha256sum -c SHA256SUMS
+docker load -i bonsai4b-arm64.tar.gz
+docker load -i minilm-synap-arm64.tar.gz
 ```
 
-## Update the existing Portainer stack
+Or import both archives in Portainer under **Images → Import**. Then do step 4 above.
 
-1. Download the [latest binary release](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases) once the build succeeds, or open [compose.yaml](compose.yaml) directly from main. The old v7.2.1 tag is configuration-only. Load both image archives first if the matching images are not already installed.
-2. In Portainer, open the existing Bonsai stack and save a copy of its current YAML and environment settings privately. Back up persistent data before making changes.
-3. Replace the stack editor contents with the downloaded Compose YAML. Keep the existing stack name and `BONSAI_API_KEY`. Keep the existing `BONSAI_REMOTE_PORT` override if one was set.
-4. Update/redeploy the stack. Do not enable image re-pulling: these are local image tags. Do not remove or recreate volumes.
-5. Check both container statuses and logs in Portainer. Open the LAN web interface and verify a chat request and retrieval with the existing data.
+### Check it worked
 
-A fresh installation requires building or loading both images and supplying the existing Bonsai model files.
+The Bonsai container's log should show:
+
+```
+BONSAI V7.2.2 SWAP-AWARE GUARD STARTED: 7.2.2-swap-aware-guard; browser uses PIN
+Memory guard counts RAM + swap (zram at 50%): ... MiB usable now (... MiB RAM, ... MiB swap); start needs 2100 MiB
+```
+
+Then open http://192.168.50.133:18080 and send a chat message.
+
+### Roll back
+
+Set the two images back to `bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http` and `bonsai-minilm-synap-arm64:v4`, and update the stack. No volume changes are involved.
 
 ## Access
 
@@ -59,58 +121,62 @@ A fresh installation requires building or loading both images and supplying the 
 | Primary LAN interface | http://192.168.50.133:18080 |
 | Secondary HTTP interface (default port) | http://192.168.50.133:58437 |
 
-The secondary port can be overridden with `BONSAI_REMOTE_PORT`. These are configured addresses, not externally verified live endpoints.
+The secondary port can be overridden with `BONSAI_REMOTE_PORT`.
 
-**Security:** Both listeners use unencrypted HTTP. Keep them on a trusted private network, do not forward either port to the internet, and use a private VPN or an appropriately secured HTTPS proxy for remote access. The API key and session cookies may be intercepted over untrusted plaintext connections. The release does not change router settings.
+**Security:** Both listeners use unencrypted HTTP. Keep them on a trusted private network, do not forward either port to the internet, and use a private VPN or an appropriately secured HTTPS proxy for remote access. The PIN, session cookies and chats can be intercepted over untrusted plaintext connections. Nothing here changes router settings.
 
 ## Persistent storage
 
 | Docker volume | Mount | Purpose |
 | --- | --- | --- |
-| `asus_bonsai_models_local` | `/models` (read-only) | Existing model files |
+| `asus_bonsai_models_local` | `/models` (read-only) | Model file |
 | `asus_bonsai_npu_notes` | `/data` | NPU retrieval state |
-| `asus_bonsai_chat_auth` | `/state` | Chat and authentication state |
+| `asus_bonsai_chat_auth` | `/state` | Chats, PIN and sessions |
 
-All original volume names are retained. Never use `docker compose down -v` or delete these volumes as part of an update.
+Never use `docker compose down -v` or delete these volumes as part of an update.
 
 ## Recovery
 
-If redeployment fails, inspect the container logs and confirm the local image tags, existing volumes, device mapping, host IP and stack environment variables. Restore the saved previous YAML and environment settings if necessary; do not delete data to resolve a startup issue.
+If a redeploy fails, read both containers' logs first (see [Settings the app enforces](#settings-the-app-enforces)), then check the image tags, volumes, `/dev/synap` mapping, host IP and stack environment variables. Restore the saved YAML and environment variables if needed. Don't delete data to fix a startup problem.
 
-The 2,100 MB setting is a startup guard, not a guarantee that a full-context request fits in memory. Actual memory use and runtime functionality must be verified on the board.
+The start guard is a minimum, not a guarantee that a full 65,536-token conversation fits. Check actual memory use on the board.
 
+## Build from source and releases
 
-## Rebuild both images and publish a release
+The CPU image is built from the self-contained v7 base. v7.1, v7.2.1 and v7.2.2 are incremental patches on top of it. The NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
 
-The exact build contexts were recovered from the supplied original archives. The CPU runtime is built from the self-contained v7 base; v7.1 and v7.2.1 are the original incremental patches. NPU v4 has its own original vendor SDK-based Dockerfile. No older duplicate CPU implementations are needed.
-
-| Build context | Source archive |
+| Build context | Source |
 | --- | --- |
-| `images/cpu-v7/` | `bonsai4b_v7_fullchat_https_bundle.zip` |
-| `images/cpu-v7.1/` | `bonsai4b_v7_pin4_hotfix_bundle.zip` |
-| `images/cpu-v7.2.1/` | `bonsai_v721_build_fix_bundle.zip` |
-| `images/npu-v4/` | `bonsai4b_guarded_v4_npu_bundle.zip` |
+| `images/cpu-v7/` | Original `bonsai4b_v7_fullchat_https_bundle.zip` |
+| `images/cpu-v7.1/` | Original `bonsai4b_v7_pin4_hotfix_bundle.zip` |
+| `images/cpu-v7.2.1/` | Original `bonsai_v721_build_fix_bundle.zip` |
+| `images/cpu-v7.2.2/` | Added in this repo: swap-aware memory guard |
+| `images/npu-v4/` | Original `bonsai4b_guarded_v4_npu_bundle.zip` |
+| `images/npu-v4.1/` | Added in this repo: swap-aware NPU memory checks |
 
-The [build order](images/build-order.txt) includes all four original contexts. The CPU image downloads the pinned PrismML ARM64 runtime from its upstream GitHub release. The NPU image uses the original Synaptics ASTRA SDK base and downloads the original model and tokenizer. Builds require those upstream inputs to remain available and the SDK to be compatible with the AI Board. The repository does not commit secret keys, chat state or local Bonsai model weights.
+The v7 image downloads the pinned PrismML ARM64 runtime (`prism-b12128-d7b2896`) from GitHub. The NPU image downloads the original MiniLM model and tokenizer. Builds need those upstream files to stay available.
 
-Build on an ARM64 Docker host:
+Build everything on an ARM64 Docker host:
 
 ```sh
 bash scripts/build-images.sh
 ```
 
-GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml). Dispatch on main using a new tag, default `v7.2.1-build.1`. CI builds all four contexts in dependency order, checks both final image architectures, exports Docker-loadable archives and checksums, and publishes only after packaging succeeds. The v7.2.1 configuration-only tag is retained as history.
-
-The original v7.2.1 patch tests are kept in `images/cpu-v7.2.1/tests/`. Both passed locally, and the patch applied successfully to the actual v7.1 source with Python and JavaScript syntax checks passing.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.2`). CI runs the patch tests, builds all six contexts in order, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
 
 Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
 
-On the board (or on a computer with access to the board's Docker engine), verify the checksums and load the images before redeploying:
+Earlier tags: `v7.2.1` (configuration only) and `v7.2.1-build.1` (v7.2.1 images).
+
+A successful CI build doesn't test the SyNAP NPU or inference on real hardware. Verify those on the board.
+
+## Tests
 
 ```sh
-sha256sum -c SHA256SUMS
-docker load -i bonsai4b-arm64.tar.gz
-docker load -i minilm-synap-arm64.tar.gz
+python3 images/cpu-v7.2.1/tests/run_patch_test.py
+python3 images/cpu-v7.2.1/tests/run_patch_variant_other.py
+python3 images/cpu-v7.2.2/tests/run_swap_patch_test.py
+python3 images/npu-v4.1/tests/run_swap_npu_test.py
 ```
 
-Keep all existing volumes and environment settings. A successful hosted image build is not a physical SyNAP or inference runtime test. Actual hardware validation remains separate. No deployment or router change occurs in CI.
+The v7.2.2 test rebuilds the app from the original v7 → v7.1 → v7.2.1 sources, applies the swap patch and checks the start guard, watchdog, container check and startup log against the board's real memory numbers. The v4.1 test does the same for the NPU worker.

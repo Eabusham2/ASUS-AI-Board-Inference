@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cpu='bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http'
-npu='bonsai-minilm-synap-arm64:v4'
+cpu='bonsai2-prism-guarded-arm64:v7.2.2-swap-aware'
+npu='bonsai-minilm-synap-arm64:v4.1-swap-aware'
 manifest=images/build-order.txt
 die() { echo "ERROR: $*" >&2; exit 1; }
 [[ -s "$manifest" ]] || die "Restore original build contexts and create $manifest (see README)."

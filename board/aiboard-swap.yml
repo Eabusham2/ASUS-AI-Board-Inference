@@ -1,0 +1,89 @@
+# AI Board swap: 2 GB zram (compressed RAM, priority 100) + 3 GB swap file on the
+# board's flash (priority 10). Separate Portainer stack named aiboard-swap.
+# Re-applies on every boot; already-active swap is left alone.
+services:
+  aiboard-swap:
+    image: alpine:3.20
+    container_name: aiboard-swap
+    privileged: true
+    pid: host
+    restart: unless-stopped
+    volumes:
+      - swapdata:/swap
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -u
+        log() { echo "[aiboard-swap] $$*"; }
+
+        ZRAM_SIZE=2G        # compressed RAM swap
+        FILE_MB=3072        # 3 GB swap file on the board's flash
+        SWAPFILE=/swap/aiboard.swap
+        H=/proc/1/root      # the board's own filesystem (pid: host)
+
+        apk add -q --no-cache util-linux kmod >/dev/null 2>&1 || log "apk add failed: needs internet on first start"
+
+        # ---------- compressed RAM (zram), priority 100: used first ----------
+        if grep -q zram0 /proc/swaps; then
+          log "zram already on"
+        else
+          if [ ! -e /sys/block/zram0 ]; then
+            modprobe -d "$$H" zram num_devices=1 2>/dev/null \
+              || nsenter -t 1 -m -- modprobe zram 2>/dev/null \
+              || for m in zsmalloc zram; do
+                   ko=$$(find "$$H/lib/modules" -name "$$m.ko*" 2>/dev/null | head -1)
+                   [ -n "$$ko" ] && insmod "$$ko" 2>/dev/null
+                 done
+            sleep 1
+          fi
+          if [ -e /sys/block/zram0 ]; then
+            echo 1 > /sys/block/zram0/reset 2>/dev/null
+            algs=$$(cat /sys/block/zram0/comp_algorithm)
+            for a in lz4 lzo-rle lzo zstd; do
+              case " $$(echo "$$algs" | tr -d '[]') " in *" $$a "*) echo "$$a" > /sys/block/zram0/comp_algorithm; break;; esac
+            done
+            echo "$$ZRAM_SIZE" > /sys/block/zram0/disksize
+            [ -b /dev/zram0 ] || mknod /dev/zram0 b $$(tr ':' ' ' < /sys/block/zram0/dev)
+            if mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0; then
+              log "zram on: $$ZRAM_SIZE, $$(cat /sys/block/zram0/comp_algorithm)"
+            else
+              log "zram FAILED to turn on"
+            fi
+          else
+            log "zram NOT supported by this kernel; skipping, swap file only"
+          fi
+        fi
+
+        # ---------- 3 GB swap file on flash, priority 10: only after zram fills ----------
+        if grep -q aiboard.swap /proc/swaps; then
+          log "swap file already on"
+        else
+          want=$$((FILE_MB * 1024 * 1024))
+          if [ ! -f "$$SWAPFILE" ] || [ "$$(stat -c %s "$$SWAPFILE")" -ne "$$want" ]; then
+            rm -f "$$SWAPFILE"
+            avail_kb=$$(df -Pk /swap | awk 'NR==2 {print $$4}')
+            if [ "$$avail_kb" -lt $$(( (FILE_MB + 1024) * 1024 )) ]; then
+              log "swap file SKIPPED: only $$((avail_kb / 1024)) MB free on flash"
+            else
+              log "creating $${FILE_MB} MB swap file (one-time, about a minute)..."
+              dd if=/dev/zero of="$$SWAPFILE" bs=1M count="$$FILE_MB" 2>/dev/null
+              chmod 600 "$$SWAPFILE"
+              mkswap "$$SWAPFILE" >/dev/null
+            fi
+          fi
+          if [ -f "$$SWAPFILE" ]; then
+            if swapon -p 10 "$$SWAPFILE"; then
+              log "swap file on: $${FILE_MB} MB"
+            else
+              log "swap file FAILED to turn on (flash filesystem: $$(stat -f -c %T /swap))"
+            fi
+          fi
+        fi
+
+        echo "---- result ----"
+        free -m
+        cat /proc/swaps
+        exec tail -f /dev/null
+
+volumes:
+  swapdata:

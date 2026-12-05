@@ -1,9 +1,10 @@
-# Bonsai 4B v7.2.1 — fixed v7.1 source compatibility, PrismML sampling + Thinking tick.
-# Based on the original v7.2 checkpoint; preserve every existing persistent volume.
+# Bonsai 4B v7.2.2 — memory guards count swap (zram + swap file) as well as free RAM.
+# Built on v7.2.1 (PrismML sampling + Thinking tick); preserve every existing persistent volume.
+# Needs the board swap stack (board/aiboard-swap.yml) for the extra headroom.
 # Unencrypted WAN HTTP is HIGH RISK and requires explicit later ASUS port forwarding.
 services:
   npu:
-    image: bonsai-minilm-synap-arm64:v4
+    image: bonsai-minilm-synap-arm64:v4.1-swap-aware
     platform: linux/arm64
     restart: unless-stopped
     init: true
@@ -18,6 +19,8 @@ services:
       NPU_IDLE_SECONDS: '10'
       NPU_RELEASE_AFTER_RETRIEVAL: 'true'
       NPU_MAX_ITEMS: '128'
+      NPU_COUNT_SWAP: 'true'
+      NPU_ZRAM_CREDIT: '0.5'
     volumes:
       - npu_state:/data
     mem_limit: 400m
@@ -26,7 +29,7 @@ services:
     networks: [bonnet]
 
   bonsai4b:
-    image: bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http
+    image: bonsai2-prism-guarded-arm64:v7.2.2-swap-aware
     platform: linux/arm64
     restart: unless-stopped
     init: true
@@ -45,8 +48,10 @@ services:
       BONSAI_NPU_TOKEN: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
       BONSAI_NPU_URL: http://npu:8090
       BONSAI_REQUIRE_NPU: 'true'
-      BONSAI_CONTEXT: '65536'
-      BONSAI_MIN_START_MB: '2100'
+      BONSAI_CONTEXT: '65536'          # enforced: the app refuses any other value
+      BONSAI_MIN_START_MB: '2100'      # free RAM + free swap needed to load; the app refuses < 1700
+      BONSAI_COUNT_SWAP: 'true'        # 'false' = original RAM-only checks
+      BONSAI_ZRAM_CREDIT: '0.5'        # zram is RAM-backed: count half of its free space
       BONSAI_EMERGENCY_AVAIL_MB: '350'
       BONSAI_EMERGENCY_USED_PCT: '95'
       BONSAI_IDLE_SECONDS: '120'
@@ -68,6 +73,7 @@ services:
         source: appstate
         target: /state
     mem_limit: 2400m
+    memswap_limit: 4800m              # 2400m RAM + up to 2400m swap
     mem_reservation: 64m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

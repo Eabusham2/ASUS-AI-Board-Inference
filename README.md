@@ -2,9 +2,9 @@
 
 Bonsai 4B inference on the ASUS AI Board (ARM64), with a MiniLM retrieval service using the SyNAP NPU.
 
-**Latest deployment checkpoint:** [v7.2.1](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases/tag/v7.2.1).
+**Latest configuration-only checkpoint (not a complete image release):** [v7.2.1](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases/tag/v7.2.1).
 
-This repository preserves the existing Portainer stack. It contains the deployment configuration, not the Docker image binaries, runtime source or model weights. Those must already be installed on the board.
+This repository preserves the existing Portainer stack. Original Docker build contexts are currently pending restoration from the November 14, 2026 archives. The ARM64 build/release workflow is committed, but cannot publish until the original source chain is present. Model weights remain external.
 
 ## Configuration
 
@@ -78,3 +78,46 @@ All original volume names are retained. Never use `docker compose down -v` or de
 If redeployment fails, inspect the container logs and confirm the local image tags, existing volumes, device mapping, host IP and stack environment variables. Restore the saved previous YAML and environment settings if necessary; do not delete data to resolve a startup issue.
 
 The 2,100 MB setting is a startup guard, not a guarantee that a full-context request fits in memory. Actual memory use and runtime functionality must be verified on the board.
+
+
+## Rebuild both images and publish a release
+
+**Source restoration is required first.** Do not substitute a generic llama.cpp runtime or a simulated NPU service for the original implementation.
+
+The original archives are:
+- `bonsai_v721_build_fix_bundle.zip` / `bonsai4b_cpu_v7_2_1_prism_http_fix.tar` (final CPU patch).
+- `bonsai4b_v7_pin4_hotfix_bundle.zip` (v7.1 PIN4 base patch).
+- `bonsai4b_v7_fullchat_https_bundle.zip` (v7 base patch).
+- `bonsai4b_v5_pinchat_bundle.zip` and `bonsai4b_v4_python_stdlib_hotfix.zip` (earlier contexts; inspect the actual Dockerfile dependencies).
+- `bonsai4b_guarded_v4_npu_bundle.zip` (CPU and NPU v4 contexts).
+- Earlier v3/v2/original bundles if required by the recovered Dockerfiles.
+
+Restore the complete extracted Docker build contexts into `images/` and create `images/build-order.txt` in dependency order, with one image tag and relative context directory per line. Example format (not a complete dependency manifest):
+
+```text
+bonsai2-prism-guarded-arm64:v7.1-pin4 images/cpu-v7.1
+bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http images/cpu-v7.2.1
+bonsai-minilm-synap-arm64:v4 images/npu-v4
+```
+
+Include every earlier local base context used by the recovered Dockerfiles before its dependent image; a fresh GitHub runner does not contain the AI Board's existing images. Any required non-public SDK build inputs must be provided through authorized, reproducible build inputs. Keep model weights, API keys, PIN/chat state and live volumes out of Git.
+
+The original v7.2.1 context uses v7.1 PIN4 as its base. The NPU v4 context is separate. All source, Dockerfiles, static UI files, scripts, dependency pins and required assets must be restored unmodified; only the supplied Compose startup guard change is intended.
+
+Local build on an ARM64-capable Docker host:
+
+```sh
+bash scripts/build-images.sh
+```
+
+GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml). Run on main with a new release tag (default `v7.2.1-build.1`) after the source restoration. Native ARM64 builds run in dependency order, check both final architectures, export Docker-loadable image archives and checksums, then publish a release only if the builds and packaging succeed. A missing manifest, Dockerfile or image fails the workflow. The existing configuration-only v7.2.1 tag is retained; it is not a binary release.
+
+Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`. To install newly built images on the board, verify checksums and load both archives before updating the existing Portainer stack:
+
+```sh
+sha256sum -c SHA256SUMS
+docker load -i bonsai4b-arm64.tar.gz
+docker load -i minilm-synap-arm64.tar.gz
+```
+
+The hosted build cannot verify inference or physical SyNAP hardware. Actual board runtime validation remains separate. No deployment or router change occurs in CI.

@@ -13,7 +13,7 @@ This repository preserves the existing Portainer stack. It contains the deployme
 | Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http` |
 | NPU image | `bonsai-minilm-synap-arm64:v4` |
 | Context | 65,536 tokens |
-| Minimum available memory to start Bonsai | 1,200 MB |
+| Minimum available memory to start Bonsai | 2,100 MB |
 | Emergency available-memory threshold | 350 MB |
 | Emergency memory-used threshold | 95% |
 | Bonsai / NPU container memory limits | 2400m / 400m |
@@ -21,7 +21,9 @@ This repository preserves the existing Portainer stack. It contains the deployme
 | Bonsai / NPU idle timers | 120 s / 10 s |
 | NPU required | Yes |
 
-The supplied v7.2.1 checkpoint identifies v7.1 source compatibility fixes, PrismML sampling and the Thinking tick. The latest user-specified configuration change is `BONSAI_MIN_START_MB: '1200'`. The existing configuration is otherwise retained.
+The supplied v7.2.1 checkpoint identifies v7.1 source compatibility fixes, PrismML sampling and the Thinking tick. The existing configuration is otherwise retained.
+
+**Keep `BONSAI_MIN_START_MB` at `'2100'` with the 65,536-token context.** Lowering it to `'1200'` makes Bonsai exit at startup with `Unsafe model memory thresholds` and restart in a loop: Portainer shows it as running, but it has no IP address and port 18080 never opens.
 
 ## Prerequisites
 
@@ -75,4 +77,4 @@ All original volume names are retained. Never use `docker compose down -v` or de
 
 If redeployment fails, inspect the container logs and confirm the local image tags, existing volumes, device mapping, host IP and stack environment variables. Restore the saved previous YAML and environment settings if necessary; do not delete data to resolve a startup issue.
 
-The 1,200 MB setting is a startup guard, not a guarantee that a full-context request fits in memory. Actual memory use and runtime functionality must be verified on the board.
+The 2,100 MB setting is a startup guard, not a guarantee that a full-context request fits in memory. Actual memory use and runtime functionality must be verified on the board.

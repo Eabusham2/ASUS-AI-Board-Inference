@@ -1,0 +1,4 @@
+bonsai2-prism-guarded-arm64:v7-fullchat-https images/cpu-v7
+bonsai2-prism-guarded-arm64:v7.1-pin4 images/cpu-v7.1
+bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http images/cpu-v7.2.1
+bonsai-minilm-synap-arm64:v4 images/npu-v4

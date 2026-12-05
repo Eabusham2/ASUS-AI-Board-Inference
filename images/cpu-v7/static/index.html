@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12161e"><meta name="referrer" content="no-referrer">
+<title>Bonsai — Local AI Chat</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css?v=7.0.0">
+<script src="/app.js?v=7.0.0" defer></script></head>
+<body>
+<div id="auth" class="auth-overlay"><section class="auth-panel"><div class="mark">✺</div><h1>Bonsai</h1><p class="sub">Private Ternary AI · PIN protected</p>
+<form id="login-form"><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter PIN" maxlength="20" required><button class="primary" type="submit">Sign in</button></form>
+<p id="auth-error" class="error" role="alert"></p><p class="small muted">First-login PIN is in the setup guide. Change it before enabling external access.</p><span class="build-stamp">BONSAI v7 · FULL CHAT</span></section></div>
+<div id="pin-change" class="auth-overlay hidden"><section class="auth-panel"><div class="mark">🔐</div><h2>Change your PIN</h2><p id="pin-explainer" class="sub">Use a new 12–20 digit PIN before port forwarding.</p>
+<form id="change-form"><label for="old-pin">Current PIN</label><input id="old-pin" type="password" inputmode="numeric" autocomplete="current-password" required><label for="new-pin">New PIN (12–20 digits recommended)</label><input id="new-pin" type="password" inputmode="numeric" autocomplete="new-password" minlength="12" maxlength="20" required><button class="primary" type="submit">Save PIN</button></form><p id="change-error" class="error"></p><button id="cancel-pin" type="button" class="ghost">Cancel</button></section></div>
+<div id="app" class="shell hidden">
+<aside class="sidebar" id="sidebar">
+ <div class="brand"><span class="mark mini">✺</span><span><strong>Bonsai</strong><small>Ternary 4B · v7</small></span></div>
+ <button id="new-chat" class="new-button">＋ New chat</button>
+ <div class="navigation"><button id="nav-chat" class="nav-btn active">◫ &nbsp; Chat</button><button id="nav-dashboard" class="nav-btn">◉ &nbsp; Dashboard</button><button id="nav-settings" class="nav-btn">⚙ &nbsp; Settings</button></div>
+ <div class="history-head"><span>Conversations</span><button id="export-all" title="Export all conversations">⇩ Export</button></div>
+ <input id="search-chats" class="search" type="search" placeholder="Find a chat" aria-label="Search chats" />
+ <nav id="chat-list" class="chat-list" aria-label="Saved conversations"></nav>
+ <div class="sidebar-footer"><button id="import-chat" class="nav-btn">↥ &nbsp; Import conversation</button><input id="import-file" type="file" accept="application/json,.json" class="hidden"><button id="logout" class="nav-btn">↪ &nbsp; Sign out</button><span class="small muted">Private AI Board · No cloud generation</span></div>
+</aside>
+<main class="main">
+<header class="topbar"><button id="mobile-menu" class="icon-btn" aria-label="Open navigation">☰</button><div class="topbar-title"><b id="page-title">Chat</b><span id="model-pill" class="small muted">Checking model…</span></div><div class="topbar-right"><span class="tag" id="npu-pill">NPU —</span><span class="tag" id="ram-pill">RAM —</span></div></header>
+<section id="chat-screen" class="page-screen chat-page">
+ <div class="chat-tools"><span class="model-select">✺ Ternary Bonsai 2 4B <small>· PQ2_0 · MTP</small></span><div class="chat-actions"><button id="rename-chat" title="Rename chat">Rename</button><button id="export-chat" title="Export this conversation">Export</button></div></div>
+ <div id="chat-view" class="chat-view"><div id="empty" class="empty"><span class="empty-logo">✺</span><h2>What can I help with?</h2><p>Local ternary Bonsai · NPU-assisted retrieval · persistent conversations</p><div class="suggestions"><button class="suggestion" data-prompt="Explain speculative decoding with a small example.">Speculative decoding</button><button class="suggestion" data-prompt="What are the trade-offs of 64K context on a low-RAM system?">64K context</button></div></div><div id="messages" class="messages" aria-live="polite"></div></div>
+ <div class="composer-wrap"><form id="chat-form" class="composer"><textarea id="message-input" rows="2" placeholder="Message Bonsai…" aria-label="Message Bonsai" spellcheck="true"></textarea><div class="composer-foot"><span id="chat-hint">Enter to send · Shift+Enter for newline</span><span class="composer-buttons"><button id="stop-generation" type="button" class="stop-btn hidden">■ Stop</button><button id="send" class="primary" type="submit">Send ↑</button></span></div></form><div class="fineprint">Model loads on request when RAM allows · NPU retrieves context, CPU generates text</div></div>
+</section>
+<section id="dashboard-screen" class="page-screen panel-page hidden"><div class="page-header"><h1>Dashboard</h1><p class="muted">Memory guard, model health, NPU, and local knowledge</p></div>
+<div class="stats"><div>Model<strong id="sys-model">—</strong></div><div>Available RAM<strong id="sys-free">—</strong></div><div>RAM used<strong id="sys-used">—</strong></div><div>NPU retrieval<strong id="sys-npu">—</strong></div></div>
+<p id="sys-detail" class="muted small">Awaiting status…</p><div class="control-row"><button id="start-model">Load Bonsai</button><button id="stop-model">Release RAM</button><button id="test-npu">Test real NPU</button><button id="refresh-system">Refresh</button></div>
+<div class="panel-card"><h2>Local knowledge</h2><p class="small muted">Only a successful SyNAP inference counts as NPU retrieval.</p><textarea id="note-text" rows="3" placeholder="Add a note for local retrieval"></textarea><button id="save-note">Save note</button></div>
+<div class="panel-card"><h2>Top 25 host processes</h2><p class="small muted">Reported RSS can include shared pages; values must not be summed.</p><div class="table-scroll"><table><thead><tr><th>PID</th><th>Process</th><th>RSS MiB</th><th>RAM %</th></tr></thead><tbody id="top25"></tbody></table></div></div>
+<div class="panel-card"><h2>Diagnostics</h2><pre id="diagnostics">Ready.</pre></div></section>
+<section id="settings-screen" class="page-screen panel-page hidden"><div class="page-header"><h1>Settings</h1><p class="muted">Model generation, display, and account preferences</p></div>
+<div class="panel-card"><h2>Model</h2><p id="model-info" class="muted">PrismML Ternary Bonsai 2 4B · CPU generation with NPU semantic retrieval</p><p class="small muted">Single installed model. Ollama-style chat controls use the compatible llama.cpp API; model pulling, image attachment and arbitrary tool execution aren't provided by this runtime.</p><p>Target context: <strong>65,536 tokens</strong> · Q4 KV · MTP · 120s idle unload</p></div>
+<div class="panel-card"><h2>Generation options</h2><div class="settings-grid">
+<label>Temperature<input id="opt-temperature" type="number" min="0" max="2" step="0.05" value="0.7"></label>
+<label>Top P<input id="opt-top-p" type="number" min="0" max="1" step="0.05" value="0.9"></label>
+<label>Top K<input id="opt-top-k" type="number" min="1" max="200" step="1" value="40"></label>
+<label>Min P<input id="opt-min-p" type="number" min="0" max="1" step="0.01" value="0.05"></label>
+<label>Repeat penalty<input id="opt-repeat-penalty" type="number" min="1" max="2" step="0.05" value="1.1"></label>
+<label>Max output tokens<input id="opt-max-tokens" type="number" min="16" max="4096" step="16" value="1024"></label>
+<label>Seed (-1 = random)<input id="opt-seed" type="number" min="-1" max="2147483647" step="1" value="-1"></label>
+</div>
+<label class="check"><input type="checkbox" id="opt-thinking" checked> Request thinking output (only if model actually emits it)</label>
+<label class="check"><input type="checkbox" id="opt-cache" checked> Reuse prompt cache when available</label>
+<label class="field-label" for="system-prompt">System prompt (added to each chat request)</label><textarea id="system-prompt" rows="4" placeholder="You are Bonsai, a helpful local assistant…"></textarea><div class="control-row"><button id="save-options" class="primary">Save options</button><button id="reset-options">Reset defaults</button></div></div>
+<div class="panel-card"><h2>PIN security</h2><p>PIN-protected sessions; change PIN to invalidate all sessions. Use a unique 12–20 digit PIN before WAN forwarding.</p><button id="settings-change-pin">Change PIN</button></div>
+<div class="panel-card"><h2>Remote HTTPS on custom port</h2><p id="remote-info">HTTPS listener: checking…</p><p class="small muted">Router WAN forwarding: TCP <b id="remote-port">58437</b> → AI Board <b>192.168.50.133</b>, same TCP port. Never forward the plain HTTP port 18080. The generated certificate is self-signed, so browsers will show a certificate warning unless you supply and trust a certificate for your hostname.</p></div>
+<div class="panel-card"><h2>App version</h2><p id="app-version">Bonsai v7 · Chat + Metrics + Custom HTTPS Port</p></div></section>
+</main></div>
+<div id="toast" class="toast hidden" role="status"></div>
+</body></html>

@@ -4,7 +4,7 @@ Bonsai 4B inference on the ASUS AI Board (ARM64), with a MiniLM retrieval servic
 
 **Latest configuration-only checkpoint (not a complete image release):** [v7.2.1](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases/tag/v7.2.1).
 
-This repository preserves the existing Portainer stack. Original Docker build contexts are currently pending restoration from the November 14, 2026 archives. The ARM64 build/release workflow is committed, but cannot publish until the original source chain is present. Model weights remain external.
+The original November 14, 2026 Docker build contexts are restored verbatim under `images/`, with their complete build dependency chain. The ARM64 release workflow builds both images. Existing Bonsai model weights and persistent state remain external.
 
 ## Configuration
 
@@ -44,13 +44,13 @@ ls -l /dev/synap
 
 ## Update the existing Portainer stack
 
-1. Download [the release](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases/tag/v7.2.1) source ZIP and extract `compose.yaml`, or open [compose.yaml](compose.yaml) directly in this repository.
+1. Download the [latest binary release](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases) once the build succeeds, or open [compose.yaml](compose.yaml) directly from main. The old v7.2.1 tag is configuration-only. Load both image archives first if the matching images are not already installed.
 2. In Portainer, open the existing Bonsai stack and save a copy of its current YAML and environment settings privately. Back up persistent data before making changes.
 3. Replace the stack editor contents with the downloaded Compose YAML. Keep the existing stack name and `BONSAI_API_KEY`. Keep the existing `BONSAI_REMOTE_PORT` override if one was set.
 4. Update/redeploy the stack. Do not enable image re-pulling: these are local image tags. Do not remove or recreate volumes.
 5. Check both container statuses and logs in Portainer. Open the LAN web interface and verify a chat request and retrieval with the existing data.
 
-A fresh installation cannot be completed from this repository alone without the two images and model files.
+A fresh installation requires building or loading both images and supplying the existing Bonsai model files.
 
 ## Access
 
@@ -82,37 +82,30 @@ The 2,100 MB setting is a startup guard, not a guarantee that a full-context req
 
 ## Rebuild both images and publish a release
 
-**Source restoration is required first.** Do not substitute a generic llama.cpp runtime or a simulated NPU service for the original implementation.
+The exact build contexts were recovered from the supplied original archives. The CPU runtime is built from the self-contained v7 base; v7.1 and v7.2.1 are the original incremental patches. NPU v4 has its own original vendor SDK-based Dockerfile. No older duplicate CPU implementations are needed.
 
-The original archives are:
-- `bonsai_v721_build_fix_bundle.zip` / `bonsai4b_cpu_v7_2_1_prism_http_fix.tar` (final CPU patch).
-- `bonsai4b_v7_pin4_hotfix_bundle.zip` (v7.1 PIN4 base patch).
-- `bonsai4b_v7_fullchat_https_bundle.zip` (v7 base patch).
-- `bonsai4b_v5_pinchat_bundle.zip` and `bonsai4b_v4_python_stdlib_hotfix.zip` (earlier contexts; inspect the actual Dockerfile dependencies).
-- `bonsai4b_guarded_v4_npu_bundle.zip` (CPU and NPU v4 contexts).
-- Earlier v3/v2/original bundles if required by the recovered Dockerfiles.
+| Build context | Source archive |
+| --- | --- |
+| `images/cpu-v7/` | `bonsai4b_v7_fullchat_https_bundle.zip` |
+| `images/cpu-v7.1/` | `bonsai4b_v7_pin4_hotfix_bundle.zip` |
+| `images/cpu-v7.2.1/` | `bonsai_v721_build_fix_bundle.zip` |
+| `images/npu-v4/` | `bonsai4b_guarded_v4_npu_bundle.zip` |
 
-Restore the complete extracted Docker build contexts into `images/` and create `images/build-order.txt` in dependency order, with one image tag and relative context directory per line. Example format (not a complete dependency manifest):
+The [build order](images/build-order.txt) includes all four original contexts. The CPU image downloads the pinned PrismML ARM64 runtime from its upstream GitHub release. The NPU image uses the original Synaptics ASTRA SDK base and downloads the original model and tokenizer. Builds require those upstream inputs to remain available and the SDK to be compatible with the AI Board. The repository does not commit secret keys, chat state or local Bonsai model weights.
 
-```text
-bonsai2-prism-guarded-arm64:v7.1-pin4 images/cpu-v7.1
-bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http images/cpu-v7.2.1
-bonsai-minilm-synap-arm64:v4 images/npu-v4
-```
-
-Include every earlier local base context used by the recovered Dockerfiles before its dependent image; a fresh GitHub runner does not contain the AI Board's existing images. Any required non-public SDK build inputs must be provided through authorized, reproducible build inputs. Keep model weights, API keys, PIN/chat state and live volumes out of Git.
-
-The original v7.2.1 context uses v7.1 PIN4 as its base. The NPU v4 context is separate. All source, Dockerfiles, static UI files, scripts, dependency pins and required assets must be restored unmodified; only the supplied Compose startup guard change is intended.
-
-Local build on an ARM64-capable Docker host:
+Build on an ARM64 Docker host:
 
 ```sh
 bash scripts/build-images.sh
 ```
 
-GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml). Run on main with a new release tag (default `v7.2.1-build.1`) after the source restoration. Native ARM64 builds run in dependency order, check both final architectures, export Docker-loadable image archives and checksums, then publish a release only if the builds and packaging succeed. A missing manifest, Dockerfile or image fails the workflow. The existing configuration-only v7.2.1 tag is retained; it is not a binary release.
+GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml). Dispatch on main using a new tag, default `v7.2.1-build.1`. CI builds all four contexts in dependency order, checks both final image architectures, exports Docker-loadable archives and checksums, and publishes only after packaging succeeds. The v7.2.1 configuration-only tag is retained as history.
 
-Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`. To install newly built images on the board, verify checksums and load both archives before updating the existing Portainer stack:
+The original v7.2.1 patch tests are kept in `images/cpu-v7.2.1/tests/`. Both passed locally, and the patch applied successfully to the actual v7.1 source with Python and JavaScript syntax checks passing.
+
+Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
+
+On the board (or on a computer with access to the board's Docker engine), verify the checksums and load the images before redeploying:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -120,4 +113,4 @@ docker load -i bonsai4b-arm64.tar.gz
 docker load -i minilm-synap-arm64.tar.gz
 ```
 
-The hosted build cannot verify inference or physical SyNAP hardware. Actual board runtime validation remains separate. No deployment or router change occurs in CI.
+Keep all existing volumes and environment settings. A successful hosted image build is not a physical SyNAP or inference runtime test. Actual hardware validation remains separate. No deployment or router change occurs in CI.

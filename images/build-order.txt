@@ -2,5 +2,6 @@ bonsai2-prism-guarded-arm64:v7-fullchat-https images/cpu-v7
 bonsai2-prism-guarded-arm64:v7.1-pin4 images/cpu-v7.1
 bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http images/cpu-v7.2.1
 bonsai2-prism-guarded-arm64:v7.2.2-swap-aware images/cpu-v7.2.2
+bonsai2-prism-guarded-arm64:v7.2.3-model-in-ram images/cpu-v7.2.3
 bonsai-minilm-synap-arm64:v4 images/npu-v4
 bonsai-minilm-synap-arm64:v4.1-swap-aware images/npu-v4.1

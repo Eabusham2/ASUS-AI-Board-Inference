@@ -1,0 +1,88 @@
+# Bonsai 4B v7.2.1 — fixed v7.1 source compatibility, PrismML sampling + Thinking tick.
+# Based on the original v7.2 checkpoint; preserve every existing persistent volume.
+# Unencrypted WAN HTTP is HIGH RISK and requires explicit later ASUS port forwarding.
+services:
+  npu:
+    image: bonsai-minilm-synap-arm64:v4
+    platform: linux/arm64
+    restart: unless-stopped
+    init: true
+    devices:
+      - /dev/synap:/dev/synap
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    environment:
+      NPU_SHARED_TOKEN: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
+      NPU_MIN_AVAILABLE_MB: '300'
+      NPU_IDLE_SECONDS: '10'
+      NPU_RELEASE_AFTER_RETRIEVAL: 'true'
+      NPU_MAX_ITEMS: '128'
+    volumes:
+      - npu_state:/data
+    mem_limit: 400m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [bonnet]
+
+  bonsai4b:
+    image: bonsai2-prism-guarded-arm64:v7.2.1-prism-toggle-http
+    platform: linux/arm64
+    restart: unless-stopped
+    init: true
+    read_only: true
+    pid: host
+    depends_on: [npu]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    ports:
+      # Existing private LAN listener: do not forward this one on WAN.
+      - '192.168.50.133:18080:8080'
+      # User-requested separate unencrypted HTTP high port.
+      - '192.168.50.133:${BONSAI_REMOTE_PORT:-58437}:8082'
+    environment:
+      BONSAI_API_KEY: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
+      BONSAI_NPU_TOKEN: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
+      BONSAI_NPU_URL: http://npu:8090
+      BONSAI_REQUIRE_NPU: 'true'
+      BONSAI_CONTEXT: '65536'
+      BONSAI_MIN_START_MB: '1200'
+      BONSAI_EMERGENCY_AVAIL_MB: '350'
+      BONSAI_EMERGENCY_USED_PCT: '95'
+      BONSAI_IDLE_SECONDS: '120'
+      BONSAI_THREADS: '3'
+      BONSAI_TOP_N: '25'
+      BONSAI_COOKIE_SECURE: 'false' # Plain HTTP sessions are interceptable; do not forward before review.
+      BONSAI_HTTPS_ENABLE: 'false'
+      BONSAI_REMOTE_HTTP_ENABLE: 'true'
+      BONSAI_REMOTE_HTTP_INTERNAL_PORT: '8082'
+      BONSAI_REMOTE_PORT: ${BONSAI_REMOTE_PORT:-58437}
+      BONSAI_PUBLIC_MODE: 'false'
+      BONSAI_STATE_DIR: /state
+    volumes:
+      - type: volume
+        source: modelstore
+        target: /models
+        read_only: true
+      - type: volume
+        source: appstate
+        target: /state
+    mem_limit: 2400m
+    mem_reservation: 64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [bonnet]
+    stop_grace_period: 20s
+
+volumes:
+  modelstore:
+    external: true
+    name: asus_bonsai_models_local
+  npu_state:
+    name: asus_bonsai_npu_notes
+  appstate:
+    name: asus_bonsai_chat_auth
+networks:
+  bonnet:
+    driver: bridge
+    name: bonsai_private_net

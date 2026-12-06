@@ -30,9 +30,19 @@ jobs:
           set -euo pipefail
           for t in images/cpu-v7.2.1/tests/run_patch_test.py images/cpu-v7.2.1/tests/run_patch_variant_other.py \
                    images/cpu-v7.2.2/tests/run_swap_patch_test.py images/cpu-v7.2.3/tests/run_model_in_ram_test.py \
+                   images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py \
                    images/npu-v4.1/tests/run_swap_npu_test.py; do
             python3 "$t"
           done
+      - name: Lazy KV test with the real PrismML llama-server (ARM64)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lazykv && cd /tmp/lazykv
+          curl -fsSL --retry 3 -o prism.tar.gz "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b12128-d7b2896/llama-prism-b12128-d7b2896-bin-ubuntu-arm64.tar.gz"
+          tar -xzf prism.tar.gz
+          curl -fsSL --retry 3 -o model.gguf "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf"
+          gcc -O2 -Wall -Wextra -Werror -shared -fPIC -o liblazykv.so "$GITHUB_WORKSPACE/images/cpu-v7.2.4/lazy_kv_clear.c" -ldl
+          python3 "$GITHUB_WORKSPACE/images/cpu-v7.2.4/tests/run_lazy_kv_test.py" /tmp/lazykv/llama-prism-b12128-d7b2896 /tmp/lazykv/model.gguf /tmp/lazykv/liblazykv.so
       - name: Build CPU and NPU images
         run: bash scripts/build-images.sh
       - name: Upload Docker image archives

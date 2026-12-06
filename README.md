@@ -2,7 +2,7 @@
 
 Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64), with MiniLM retrieval on the SyNAP NPU, deployed through Portainer.
 
-**Current version: v7.2.3.** The model weights are locked in RAM so they never get swapped out, and Bonsai's memory checks count swap (the board's zram and swap file) as well as free RAM, so the model can load at 65,536 context when free RAM alone is short. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
+**Current version: v7.2.4.** The KV cache grows as a chat uses it, up to 65,536 tokens, instead of claiming all of its RAM up front. The model weights are locked in RAM so they never get swapped out, and Bonsai's memory checks count swap (the board's zram and swap file) as well as free RAM. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
 
 ## What's in this repo
 
@@ -20,9 +20,9 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 
 | Setting | Value |
 | --- | --- |
-| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.3-model-in-ram` |
+| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.4-lazy-kv` |
 | NPU image | `bonsai-minilm-synap-arm64:v4.1-swap-aware` |
-| Context | 65,536 tokens (enforced) |
+| Context | Up to 65,536 tokens (enforced maximum); the KV cache grows with use (`BONSAI_LAZY_KV`) |
 | Memory needed to start Bonsai | 2,100 MiB of free RAM + free swap (`BONSAI_MIN_START_MB`) |
 | Emergency stop | under 350 MiB free, or 95% used, of RAM + swap |
 | Swap counting | on (`BONSAI_COUNT_SWAP`, `NPU_COUNT_SWAP`) |
@@ -37,10 +37,12 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 
 ## Keeping the model in RAM
 
-At 65,536 tokens the model needs about 3.8 GB: 1.27 GB of weights plus about 2.5 GiB of Q4 KV cache. That's more than the board's 3.4 GB of RAM, so not all of it can stay in RAM. v7.2.3 decides what does:
+The model needs 1.27 GB for its weights plus a KV cache that grows with the conversation, to about 1.1 GiB at the full 65,536 tokens. The board has about 1.4 GB of RAM free for Bonsai.
 
-- **Weights:** locked in RAM with `--load-mode mmap+mlock` (this PrismML llama-server build has no `--mlock` flag; the supervisor picks the option the binary's `--help` lists). They can never be swapped out or dropped and re-read from flash. Before this, the 2400m container limit kept evicting them, which made replies crawl (about 0.5 tokens/s).
-- **KV cache:** llama.cpp reserves room for the full context, but a chat only uses the part it has filled. That part stays in RAM, and the untouched rest is what sits in swap. A chat only starts using swap once it grows past what fits, about 20,000 tokens.
+- **Weights:** locked in RAM with `--load-mode mmap+mlock` (this PrismML llama-server build has no `--mlock` flag; the supervisor picks the option the binary's `--help` lists). They can never be swapped out or dropped and re-read from flash.
+- **KV cache (v7.2.4):** llama.cpp zero-fills the whole 64K cache when it starts and on every clear, which used to claim the full ~1.1 GiB before the first token and push it into swap (about 0.3 tokens/s). llama-server now runs with `LD_PRELOAD` of [`lazy_kv_clear.c`](images/cpu-v7.2.4/lazy_kv_clear.c), which does that zero-fill with `madvise(MADV_DONTNEED)` instead: the contents are the same zeros, but RAM is only used for the cells a chat actually fills. Short chats stay in RAM, and only very long ones grow into swap. Set `BONSAI_LAZY_KV` to `'false'` to go back to reserving the whole cache.
+
+Tested with PrismML's own llama-server at 65,536 context: working memory right after loading went from 481 MiB to 76 MiB, grew to 119 MiB over a 6,000-token chat, and replies were identical. CI runs the same test on ARM64 for every release.
 
 The `/status` page reports `model_memory`: RAM, locked weights and swap used by the model. The log shows a line like this after loading, and again whenever the model's swap use changes:
 
@@ -93,7 +95,7 @@ The NPU worker exits if `NPU_SHARED_TOKEN` (the same `BONSAI_API_KEY`) is shorte
 
 **First login:** on a new, empty `asus_bonsai_chat_auth` volume the PIN is `1140`, and you must change it at first sign-in. An existing install keeps its own PIN.
 
-## Update the board to v7.2.3
+## Update the board to v7.2.4
 
 Before you start, save a copy of the current stack YAML and environment variables in Portainer.
 
@@ -105,6 +107,7 @@ This patches the exact images already on the board and downloads nothing.
    ```sh
    tar -C images/cpu-v7.2.2 -cf bonsai-cpu-v7.2.2.tar Dockerfile apply_swap_v722.py
    tar -C images/cpu-v7.2.3 -cf bonsai-cpu-v7.2.3.tar Dockerfile apply_model_in_ram_v723.py
+   tar -C images/cpu-v7.2.4 -cf bonsai-cpu-v7.2.4.tar Dockerfile apply_lazy_kv_v724.py lazy_kv_clear.c
    tar -C images/npu-v4.1 -cf bonsai-npu-v4.1.tar Dockerfile apply_swap_npu_v41.py
    ```
 2. In Portainer, go to **Images → Build a new image** and build each one with **Upload**, in this order. Skip any image that's already on the board.
@@ -112,6 +115,7 @@ This patches the exact images already on the board and downloads nothing.
    | --- | --- |
    | `bonsai2-prism-guarded-arm64:v7.2.2-swap-aware` | `bonsai-cpu-v7.2.2.tar` |
    | `bonsai2-prism-guarded-arm64:v7.2.3-model-in-ram` | `bonsai-cpu-v7.2.3.tar` |
+   | `bonsai2-prism-guarded-arm64:v7.2.4-lazy-kv` | `bonsai-cpu-v7.2.4.tar` (its build stage installs gcc, so the board needs internet once) |
    | `bonsai-minilm-synap-arm64:v4.1-swap-aware` | `bonsai-npu-v4.1.tar` |
 3. Open **Stacks → (your Bonsai stack) → Editor**, replace the contents with [`compose.yaml`](compose.yaml), keep `BONSAI_API_KEY` (and `BONSAI_REMOTE_PORT` if you set one), and click **Update the stack**. Leave image re-pulling off: these are local images.
 
@@ -132,7 +136,8 @@ Or import both archives in Portainer under **Images → Import**. Then do step 3
 The Bonsai container's log should show:
 
 ```
-BONSAI V7.2.3 STARTED: 7.2.3-model-in-ram; browser uses PIN
+BONSAI V7.2.4 STARTED: 7.2.4-lazy-kv; browser uses PIN
+KV cache: grows with use, up to 65,536 tokens
 Model weights locked in RAM (mlock); NPU optional: 8 s timeout, skipped 300 s after a failure
 Memory guard counts RAM + swap (zram at 50%): ... MiB usable now (... MiB RAM, ... MiB swap); start needs 2100 MiB
 ```
@@ -141,7 +146,7 @@ Then open http://192.168.50.133:18080, start the model and send a chat message. 
 
 ### Roll back
 
-Set the Bonsai image back to `v7.2.2-swap-aware` (or `v7.2.1-prism-toggle-http`) and the NPU image back to `v4`, and update the stack. No volume changes are involved.
+Set the Bonsai image back to `v7.2.3-model-in-ram`, `v7.2.2-swap-aware` or `v7.2.1-prism-toggle-http` and the NPU image back to `v4`, and update the stack. No volume changes are involved.
 
 ## Access
 
@@ -172,7 +177,7 @@ The start guard is a minimum, not a guarantee that a full 65,536-token conversat
 
 ## Build from source and releases
 
-The CPU image is built from the self-contained v7 base. v7.1, v7.2.1, v7.2.2 and v7.2.3 are incremental patches on top of it. The NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
+The CPU image is built from the self-contained v7 base. v7.1, v7.2.1, v7.2.2, v7.2.3 and v7.2.4 are incremental patches on top of it. The NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
 
 | Build context | Source |
 | --- | --- |
@@ -181,6 +186,7 @@ The CPU image is built from the self-contained v7 base. v7.1, v7.2.1, v7.2.2 and
 | `images/cpu-v7.2.1/` | Original `bonsai_v721_build_fix_bundle.zip` |
 | `images/cpu-v7.2.2/` | Added in this repo: swap-aware memory guard |
 | `images/cpu-v7.2.3/` | Added in this repo: model weights locked in RAM, model memory reporting, NPU timeout |
+| `images/cpu-v7.2.4/` | Added in this repo: KV cache grows with use (`lazy_kv_clear.c`) |
 | `images/npu-v4/` | Original `bonsai4b_guarded_v4_npu_bundle.zip` |
 | `images/npu-v4.1/` | Added in this repo: swap-aware NPU memory checks |
 
@@ -192,7 +198,7 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.4`). CI runs the patch tests, builds all seven contexts in order, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.4`; use a new tag for each release). CI runs the patch tests, runs the real lazy KV test on ARM64, builds all eight contexts in order, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
 
 Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
 
@@ -207,6 +213,9 @@ python3 images/cpu-v7.2.1/tests/run_patch_test.py
 python3 images/cpu-v7.2.1/tests/run_patch_variant_other.py
 python3 images/cpu-v7.2.2/tests/run_swap_patch_test.py
 python3 images/cpu-v7.2.3/tests/run_model_in_ram_test.py
+python3 images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py
+# needs llama-server, a small GGUF and liblazykv.so built from lazy_kv_clear.c:
+python3 images/cpu-v7.2.4/tests/run_lazy_kv_test.py <llama.cpp bin dir> <model.gguf> <liblazykv.so>
 python3 images/npu-v4.1/tests/run_swap_npu_test.py
 ```
 

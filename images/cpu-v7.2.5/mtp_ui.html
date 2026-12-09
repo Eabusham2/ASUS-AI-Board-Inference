@@ -1,0 +1,17 @@
+<div class="panel-card" id="mtp-panel">
+<h2>Multi-token prediction (MTP)</h2>
+<p class="muted">MTP drafts several upcoming tokens for Bonsai to verify. A larger draft count may help speed, but only accepted tokens become part of the reply.</p>
+<label class="check"><input type="checkbox" id="mtp-enabled" checked disabled> Enable MTP</label>
+<div class="settings-grid">
+<label>Maximum draft tokens<input id="mtp-draft-max" type="number" min="1" max="64" step="1" value="2" aria-describedby="mtp-count-help" disabled></label>
+<label>Minimum draft tokens<input id="mtp-draft-min" type="number" min="0" max="2" step="1" value="0" aria-describedby="mtp-count-help" disabled></label>
+<label>Minimum draft confidence<input id="mtp-probability-min" type="number" min="0" max="1" step="any" value="0" aria-describedby="mtp-confidence-help" disabled></label>
+<label>Draft sampling<select id="mtp-sampling" aria-describedby="mtp-sampling-help" disabled><option value="greedy">Greedy</option><option value="probabilistic">Probabilistic</option></select></label>
+</div>
+<p id="mtp-count-help" class="small muted">Maximum: draft up to 1–64 tokens per step. Minimum: skip drafts shorter than this many tokens; 0 accepts any draft length. Minimum cannot exceed maximum.</p>
+<p id="mtp-confidence-help" class="small muted">Stop drafting when the most likely draft token falls below this probability (0–1). Set 0 to disable the cutoff.</p>
+<p id="mtp-sampling-help" class="small muted">Greedy picks the most likely draft tokens. Probabilistic samples drafts using the generation temperature. Bonsai verifies both.</p>
+<p class="small muted">These settings are saved on the router and shared by every chat. Saving unloads an idle model; the next chat loads it with your changes. Wait for an active reply or model load to finish before saving. Turning MTP off keeps your draft settings for later.</p>
+<p id="mtp-state" class="small muted" role="status" aria-live="polite">Loading MTP settings…</p>
+<div class="control-row"><button id="mtp-save" class="primary" disabled>Save MTP settings</button><button id="mtp-defaults" disabled>Reset to defaults</button><button id="mtp-reload">Reload saved</button></div>
+</div>

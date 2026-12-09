@@ -1,4 +1,4 @@
-# Bonsai 4B v7.2.4 — KV cache grows with use (up to 65,536 tokens); model weights locked in RAM;
+# Bonsai 4B v7.2.5 — persistent MTP controls; KV cache grows with use (up to 65,536 tokens); weights locked in RAM;
 # memory guards count swap (zram + swap file) as well as free RAM.
 # Built on v7.2.1 (PrismML sampling + Thinking tick); preserve every existing persistent volume.
 # Needs the board swap stack (board/aiboard-swap.yml) for the extra headroom.
@@ -46,7 +46,7 @@ services:
     networks: [bonnet]
 
   bonsai4b:
-    image: bonsai2-prism-guarded-arm64:v7.2.4-lazy-kv
+    image: bonsai2-prism-guarded-arm64:v7.2.5-mtp-settings
     platform: linux/arm64
     restart: unless-stopped
     init: true
@@ -69,6 +69,12 @@ services:
       BONSAI_NPU_RETRY_SECONDS: '300'  # after an NPU failure, skip it this long instead of waiting every chat
       BONSAI_MLOCK: 'true'             # lock the 1.27 GB of model weights in RAM: never swapped or evicted
       BONSAI_LAZY_KV: 'true'           # KV cache takes RAM only as a chat fills it, up to BONSAI_CONTEXT
+      # Initial MTP defaults. Options saved in Settings take precedence across restarts.
+      BONSAI_MTP_ENABLED: '${BONSAI_MTP_ENABLED:-true}'
+      BONSAI_MTP_DRAFT_MAX: '${BONSAI_MTP_DRAFT_MAX:-2}'
+      BONSAI_MTP_DRAFT_MIN: '${BONSAI_MTP_DRAFT_MIN:-0}'
+      BONSAI_MTP_PROBABILITY_MIN: '${BONSAI_MTP_PROBABILITY_MIN:-0}'
+      BONSAI_MTP_SAMPLING: '${BONSAI_MTP_SAMPLING:-greedy}'
       BONSAI_CONTEXT: '65536'          # maximum context; enforced: the app refuses any other value
       BONSAI_MIN_START_MB: '2100'      # free RAM + free swap needed to load; the app refuses < 1700
       BONSAI_COUNT_SWAP: 'true'        # 'false' = original RAM-only checks

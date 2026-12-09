@@ -6,7 +6,7 @@ on:
       release_tag:
         description: New release tag (must not already exist)
         required: true
-        default: v7.2.4
+        default: v7.2.5
         type: string
   push:
     tags:
@@ -31,6 +31,7 @@ jobs:
           for t in images/cpu-v7.2.1/tests/run_patch_test.py images/cpu-v7.2.1/tests/run_patch_variant_other.py \
                    images/cpu-v7.2.2/tests/run_swap_patch_test.py images/cpu-v7.2.3/tests/run_model_in_ram_test.py \
                    images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py \
+                   images/cpu-v7.2.5/tests/run_mtp_patch_test.py \
                    images/npu-v4.1/tests/run_swap_npu_test.py; do
             python3 "$t"
           done
@@ -83,6 +84,6 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$RELEASE_TAG" --target "$(git rev-parse HEAD)" --draft \
             --title "Bonsai 4B $RELEASE_TAG — ARM64 images" \
-            --notes "Built from committed original Docker contexts. Includes both ARM64 Docker images, Compose configuration and SHA256 checksums. Model weights and persistent state are external; physical SyNAP and inference require on-board verification." \
+            --notes "Adds persistent MTP on/off, maximum/minimum draft counts, minimum draft probability and greedy/probabilistic sampling in Settings. Preserves swap-aware memory guards, locked model weights and growing KV cache. Includes both ARM64 Docker images, Compose configuration and SHA256 checksums. Model weights and persistent state are external; physical SyNAP and inference require on-board verification." \
             dist/bonsai4b-arm64.tar.gz dist/minilm-synap-arm64.tar.gz dist/compose.yaml dist/README.md dist/SHA256SUMS
           gh release edit "$RELEASE_TAG" --draft=false --latest

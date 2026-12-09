@@ -2,7 +2,7 @@
 
 Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64), with MiniLM retrieval on the SyNAP NPU, deployed through Portainer.
 
-**Current version: v7.2.4.** The KV cache grows as a chat uses it, up to 65,536 tokens, instead of claiming all of its RAM up front. The model weights are locked in RAM so they never get swapped out, and Bonsai's memory checks count swap (the board's zram and swap file) as well as free RAM. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
+**Current version: v7.2.5.** MTP can be turned on or off in Settings, with adjustable draft counts, confidence and sampling. Options persist on the router across restarts. The existing growing KV cache (up to 65,536 tokens), locked model weights and memory checks that count free RAM plus swap are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
 
 ## What's in this repo
 
@@ -20,7 +20,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 
 | Setting | Value |
 | --- | --- |
-| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.4-lazy-kv` |
+| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.5-mtp-settings` |
 | NPU image | `bonsai-minilm-synap-arm64:v4.1-swap-aware` |
 | Context | Up to 65,536 tokens (enforced maximum); the KV cache grows with use (`BONSAI_LAZY_KV`) |
 | Memory needed to start Bonsai | 2,100 MiB of free RAM + free swap (`BONSAI_MIN_START_MB`) |
@@ -34,6 +34,29 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 | Bonsai / NPU idle unload | 120 s / 10 s |
 | NPU | Optional: used for retrieval when it works, chat never depends on it (`BONSAI_REQUIRE_NPU: 'false'`) |
 | NPU wait | 8 s per chat, then skipped for 300 s after a failure (`BONSAI_NPU_TIMEOUT`, `BONSAI_NPU_RETRY_SECONDS`) |
+| MTP | On; maximum 2 draft tokens, minimum 0, confidence 0, greedy sampling; adjustable in Settings |
+
+## MTP controls
+
+Open **Settings → Multi-token prediction (MTP)**. These options apply to all chats on this router and are independent of the Thinking switch.
+
+| Control | Default | Allowed values / effect |
+| --- | --- | --- |
+| Enable MTP | On | Off passes `--spec-type none`, so no MTP draft engine is initialized |
+| Maximum draft tokens | 2 | Whole number 1–64; maximum tokens proposed at each drafting step |
+| Minimum draft tokens | 0 | Whole number 0–maximum; skip drafts shorter than this threshold |
+| Minimum draft confidence | 0 | Number 0–1; stop drafting when the most likely draft token falls below this probability; 0 disables the cutoff |
+| Draft sampling | Greedy | Greedy chooses the most likely draft tokens; probabilistic samples drafts using generation temperature and verifies by rejection sampling |
+
+Click **Save MTP settings** to persist changes. An idle model is unloaded, and your next chat loads it with the new settings. Saving different settings during a reply or model startup is refused; the reply continues. Switching MTP off keeps your draft settings for later. Increasing the count is not a guarantee of higher speed: the model still has to verify the draft tokens. The 64-token limit is an app bound, not an upstream runtime limit.
+
+Settings are stored in `/state/mtp-settings.json` inside the existing `asus_bonsai_chat_auth` volume. No new volume is required. The chat header, Dashboard, `/status` and `/api/model` report the configured MTP state.
+
+For initial defaults in Portainer, set `BONSAI_MTP_ENABLED`, `BONSAI_MTP_DRAFT_MAX`, `BONSAI_MTP_DRAFT_MIN`, `BONSAI_MTP_PROBABILITY_MIN` and `BONSAI_MTP_SAMPLING`. Saved settings take precedence. To apply changed environment defaults to an existing installation, redeploy, then choose **Reset to defaults → Save MTP settings**. Invalid environment or saved values produce a visible settings error and fall back to valid defaults without preventing the app from starting.
+
+The authenticated `GET /api/mtp` and `POST /api/mtp` routes expose the same settings. POST accepts a partial JSON object with `enabled`, `draft_max`, `draft_min`, `probability_min` and/or `sampling`, with the existing PIN session and CSRF protections. Invalid input returns 400, busy changes return 409, and a failed persistent write leaves current settings and the running model unchanged.
+
+These controls use the existing pinned PrismML runtime's [CLI options](https://github.com/PrismML-Eng/llama.cpp/blob/d7b28968306207fd176e7ff10796ccb6be607865/common/arg.cpp) and [MTP implementation](https://github.com/PrismML-Eng/llama.cpp/blob/d7b28968306207fd176e7ff10796ccb6be607865/common/speculative.cpp). Generation remains on the ARM CPU; the NPU remains responsible for retrieval.
 
 ## Keeping the model in RAM
 
@@ -95,19 +118,20 @@ The NPU worker exits if `NPU_SHARED_TOKEN` (the same `BONSAI_API_KEY`) is shorte
 
 **First login:** on a new, empty `asus_bonsai_chat_auth` volume the PIN is `1140`, and you must change it at first sign-in. An existing install keeps its own PIN.
 
-## Update the board to v7.2.4
+## Update the board to v7.2.5
 
 Before you start, save a copy of the current stack YAML and environment variables in Portainer.
 
 ### Option A: build on the board (recommended)
 
-This patches the exact images already on the board and downloads nothing.
+This patches the images already on the board. The new v7.2.5 layer needs no download when v7.2.4 is already installed; building the older v7.2.4 layer requires internet once for its compiler stage.
 
 1. On a computer, make the build archives from this repo:
    ```sh
    tar -C images/cpu-v7.2.2 -cf bonsai-cpu-v7.2.2.tar Dockerfile apply_swap_v722.py
    tar -C images/cpu-v7.2.3 -cf bonsai-cpu-v7.2.3.tar Dockerfile apply_model_in_ram_v723.py
    tar -C images/cpu-v7.2.4 -cf bonsai-cpu-v7.2.4.tar Dockerfile apply_lazy_kv_v724.py lazy_kv_clear.c
+   tar -C images/cpu-v7.2.5 -cf bonsai-cpu-v7.2.5.tar Dockerfile apply_mtp_v725.py mtp_settings.py mtp_ui.js mtp_ui.html
    tar -C images/npu-v4.1 -cf bonsai-npu-v4.1.tar Dockerfile apply_swap_npu_v41.py
    ```
 2. In Portainer, go to **Images → Build a new image** and build each one with **Upload**, in this order. Skip any image that's already on the board.
@@ -116,6 +140,7 @@ This patches the exact images already on the board and downloads nothing.
    | `bonsai2-prism-guarded-arm64:v7.2.2-swap-aware` | `bonsai-cpu-v7.2.2.tar` |
    | `bonsai2-prism-guarded-arm64:v7.2.3-model-in-ram` | `bonsai-cpu-v7.2.3.tar` |
    | `bonsai2-prism-guarded-arm64:v7.2.4-lazy-kv` | `bonsai-cpu-v7.2.4.tar` (its build stage installs gcc, so the board needs internet once) |
+   | `bonsai2-prism-guarded-arm64:v7.2.5-mtp-settings` | `bonsai-cpu-v7.2.5.tar` |
    | `bonsai-minilm-synap-arm64:v4.1-swap-aware` | `bonsai-npu-v4.1.tar` |
 3. Open **Stacks → (your Bonsai stack) → Editor**, replace the contents with [`compose.yaml`](compose.yaml), keep `BONSAI_API_KEY` (and `BONSAI_REMOTE_PORT` if you set one), and click **Update the stack**. Leave image re-pulling off: these are local images.
 
@@ -136,7 +161,8 @@ Or import both archives in Portainer under **Images → Import**. Then do step 3
 The Bonsai container's log should show:
 
 ```
-BONSAI V7.2.4 STARTED: 7.2.4-lazy-kv; browser uses PIN
+BONSAI V7.2.5 STARTED: 7.2.5-mtp-settings; browser uses PIN
+MTP configuration: MTP up to 2 tokens (greedy)
 KV cache: grows with use, up to 65,536 tokens
 Model weights locked in RAM (mlock); NPU optional: 8 s timeout, skipped 300 s after a failure
 Memory guard counts RAM + swap (zram at 50%): ... MiB usable now (... MiB RAM, ... MiB swap); start needs 2100 MiB
@@ -146,7 +172,7 @@ Then open http://192.168.50.133:18080, start the model and send a chat message. 
 
 ### Roll back
 
-Set the Bonsai image back to `v7.2.3-model-in-ram`, `v7.2.2-swap-aware` or `v7.2.1-prism-toggle-http` and the NPU image back to `v4`, and update the stack. No volume changes are involved.
+To undo this update, set the Bonsai image back to `v7.2.4-lazy-kv` and update the stack. The NPU image stays `v4.1-swap-aware`. Earlier images ignore the saved MTP options and use their original fixed MTP configuration. No volume changes are involved.
 
 ## Access
 
@@ -165,7 +191,7 @@ The secondary port can be overridden with `BONSAI_REMOTE_PORT`.
 | --- | --- | --- |
 | `asus_bonsai_models_local` | `/models` (read-only) | Model file |
 | `asus_bonsai_npu_notes` | `/data` | NPU retrieval state |
-| `asus_bonsai_chat_auth` | `/state` | Chats, PIN and sessions |
+| `asus_bonsai_chat_auth` | `/state` | Chats, PIN, sessions and MTP settings |
 
 Never use `docker compose down -v` or delete these volumes as part of an update.
 
@@ -177,7 +203,7 @@ The start guard is a minimum, not a guarantee that a full 65,536-token conversat
 
 ## Build from source and releases
 
-The CPU image is built from the self-contained v7 base. v7.1, v7.2.1, v7.2.2, v7.2.3 and v7.2.4 are incremental patches on top of it. The NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
+The CPU image is built from the self-contained v7 base. v7.1, v7.2.1, v7.2.2, v7.2.3, v7.2.4 and v7.2.5 are incremental patches on top of it. The NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
 
 | Build context | Source |
 | --- | --- |
@@ -187,6 +213,7 @@ The CPU image is built from the self-contained v7 base. v7.1, v7.2.1, v7.2.2, v7
 | `images/cpu-v7.2.2/` | Added in this repo: swap-aware memory guard |
 | `images/cpu-v7.2.3/` | Added in this repo: model weights locked in RAM, model memory reporting, NPU timeout |
 | `images/cpu-v7.2.4/` | Added in this repo: KV cache grows with use (`lazy_kv_clear.c`) |
+| `images/cpu-v7.2.5/` | Added in this repo: persistent MTP controls, validated settings API and dynamic status |
 | `images/npu-v4/` | Original `bonsai4b_guarded_v4_npu_bundle.zip` |
 | `images/npu-v4.1/` | Added in this repo: swap-aware NPU memory checks |
 
@@ -198,7 +225,7 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.4`; use a new tag for each release). CI runs the patch tests, runs the real lazy KV test on ARM64, builds all eight contexts in order, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.5`; use a new tag for each release). CI runs the patch and MTP API tests, runs the real lazy KV test on ARM64, builds all nine contexts in order, verifies the pinned runtime advertises the new MTP controls, checks both final images are `linux/arm64`, exports them with checksums and publishes the release.
 
 Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
 
@@ -214,9 +241,12 @@ python3 images/cpu-v7.2.1/tests/run_patch_variant_other.py
 python3 images/cpu-v7.2.2/tests/run_swap_patch_test.py
 python3 images/cpu-v7.2.3/tests/run_model_in_ram_test.py
 python3 images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py
+python3 images/cpu-v7.2.5/tests/run_mtp_patch_test.py
 # needs llama-server, a small GGUF and liblazykv.so built from lazy_kv_clear.c:
 python3 images/cpu-v7.2.4/tests/run_lazy_kv_test.py <llama.cpp bin dir> <model.gguf> <liblazykv.so>
 python3 images/npu-v4.1/tests/run_swap_npu_test.py
 ```
 
 The v7.2.2 test rebuilds the app from the original v7 → v7.1 → v7.2.1 sources, applies the swap patch and checks the start guard, watchdog, container check and startup log against the board's real memory numbers. The v7.2.3 test adds that patch and checks the weight-locking option, the model memory reporting and the NPU timeout and skip. The v4.1 test does the same for the NPU worker.
+
+The v7.2.5 test rebuilds the complete source chain and exercises MTP launch arguments, disabled-mode preflight, persistence, environment defaults, invalid input, failed writes, busy changes, PIN/CSRF protection and request reservation during retrieval/startup. It mocks the physical model and NPU calls; the Docker build separately checks the real ARM64 runtime's supported MTP flags.

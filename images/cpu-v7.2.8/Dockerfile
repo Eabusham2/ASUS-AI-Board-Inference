@@ -55,6 +55,8 @@ RUN cmake -S /src/bonsai-native -B /src/bonsai-native/build -G Ninja \
     && cmake --install /src/bonsai-native/build
 
 COPY collect_sdk_deps.py /src/collect_sdk_deps.py
+# Bonsai serves its own authenticated UI. Build Prism's JSON server without the
+# unrelated upstream web bundle, whose current assets can outgrow this pin.
 RUN python3 /src/collect_sdk_deps.py /opt/bonsai-synap/lib \
     && python3 /src/bonsai-native/patch_prism.py /src/prism --native-dir /src/bonsai-native \
     && cmake -S /src/prism -B /src/prism/build -G Ninja \
@@ -63,6 +65,7 @@ RUN python3 /src/collect_sdk_deps.py /opt/bonsai-synap/lib \
       -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8-a -DGGML_CPU_ALL_VARIANTS=OFF \
       -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DBUILD_SHARED_LIBS=ON \
       -DLLAMA_CURL=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON \
+      -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
     && cmake --build /src/prism/build --target llama-server --parallel 2
 RUN set -eu; \
     mkdir -p /opt/prism/bin /opt/prism/lib; \

@@ -4,7 +4,7 @@ Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64)
 
 **Runtime version: v7.2.8.** Adds seven independent native NPU path switches, individual/all-path hardware tests, live execution counters and CPU fallback whenever an operation is unsupported, inaccurate or slower. NPU tests have no overall time limit. GitHub builds run **no model inference or text generation**. The v7.2.7 local CPU retrieval fallback, automatic MTP tuner, immediate emergency kill, 25 MiB physical-RAM floor, growing 65,536-token KV cache and locked model weights are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Inference/releases).
 
-**Release v7.2.9** also fixes publishing when `main` advances during an ARM64 build. It pins the release tag before building, checks that the tag still identifies the tested commit, and publishes using GitHub's existing-tag flow. The runtime image tag remains `v7.2.8-native-npu`.
+**Latest published release: [v7.2.9](https://github.com/Eabusham2/ASUS-AI-Board-Inference/releases/tag/v7.2.9).** It also fixes publishing when `main` advances during an ARM64 build. It pins the release tag before building, checks that the tag still identifies the tested commit, and publishes using GitHub's existing-tag flow. The runtime image tag remains `v7.2.8-native-npu`.
 
 ## What's in this repo
 
@@ -36,7 +36,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 | NPU container memory | 400m |
 | Bonsai threads | 3 |
 | Bonsai / NPU idle unload | 120 s / 10 s |
-| NPU | Enabled by default, with a separate saved on/off switch; optional retrieval (`BONSAI_REQUIRE_NPU: 'false'`) |
+| NPU retrieval | Enabled by default, with a separate saved on/off switch; optional retrieval (`BONSAI_REQUIRE_NPU: 'false'`); independent of the native path switches |
 | NPU wait | 8 s per chat, then skipped for 300 s after a failure (`BONSAI_NPU_TIMEOUT`, `BONSAI_NPU_RETRY_SECONDS`) |
 | MTP | On; maximum 2 draft tokens, minimum 0, confidence 0, greedy sampling; adjustable in Settings |
 | Native NPU paths | Seven independent saved switches, initially off; enable and test in Settings |
@@ -86,7 +86,7 @@ Authenticated routes: `GET /api/mtp/benchmark`, `POST /api/mtp/benchmark/start` 
 
 ## Emergency model stop
 
-Open **Settings → Emergency model stop**. **Kill model now** sends SIGKILL immediately to the process group created for Bonsai and waits at most two seconds for exit. It remains available during replies, model loading and either speed test, including when the automatic RAM switch is off. If exit cannot be confirmed, the app retains ownership of the process and reports the error rather than starting a second model over it.
+Open **Settings → Emergency model stop**. **Kill model now** sends SIGKILL immediately to the process group created for Bonsai and waits at most two seconds for exit. It remains available during replies, model loading, MTP tuning, embedding tests and native path tests, including when the automatic RAM switch is off. If exit cannot be confirmed, the app retains ownership of the process and reports the error rather than starting a second model over it.
 
 Automatic protection defaults to **on below 25 MiB of available physical RAM**. This uses the host's `MemAvailable` value: memory available to applications, including reclaimable cache. It does not add swap or zram credit. Set a whole-number floor from 1 to 65,536 MiB in Settings. The watchdog checks it on its regular two-second cycle, and model startup checks it before and after preflight. Killing during retrieval or preflight also cancels the pending launch, so it cannot start a replacement model after the kill.
 
@@ -94,7 +94,7 @@ These settings are saved in `/state/emergency-settings.json`. The existing RAM-p
 
 ## NPU switch and separate speed test
 
-Open **Settings → NPU retrieval** to enable or disable NPU use independently of MTP. Off skips both retrieval and automatic memory writes; CPU chat continues. The setting persists in `/state/npu-settings.json`, with `BONSAI_NPU_ENABLED` supplying the initial default (on). It controls Bonsai's use of the NPU worker; it does not stop the worker container or change the router's hardware power state. The worker retains its existing idle-unload behavior.
+Open **Settings → NPU retrieval** to enable or disable retrieval independently of MTP and the native generation path switches. Off skips retrieval through both the NPU and CPU fallback, along with automatic memory writes. Generation follows its own MTP and native path settings. The retrieval setting persists in `/state/npu-settings.json`, with `BONSAI_NPU_ENABLED` supplying the initial default (on). It controls Bonsai's use of the retrieval worker; it does not stop the worker container or change the router's hardware power state. The worker retains its existing idle-unload behavior.
 
 The separate **NPU embedding speed test** performs a warm-up and eight varied synthetic embedding requests, with **no overall time limit**. It verifies that the service reports real SyNAP execution and returns a valid vector, then reports request latency, NPU prediction time and embeddings per second. Warm-up is excluded from the aggregate speed results. A stalled individual network operation still times out after 30 seconds. Embedding is the NPU part used for retrieval; these numbers are not Bonsai text-generation tokens per second.
 
@@ -104,7 +104,7 @@ Authenticated routes are `GET`/`POST /api/npu`, `GET`/`POST /api/npu/benchmark`,
 
 ## Native NPU generation paths
 
-Open **Settings → NPU generation paths**. Each path has a separate saved checkbox and **Test** button. **Test all paths** exercises all seven, plus the fused unpack + scale graph used when both switches are enabled, without changing their saved switches. These are hooks in a source-built version of the pinned PrismML runtime, using the SyNAP-enabled TIM-VX backend; they do not delegate model arithmetic to the retrieval embedding endpoint.
+Open **Settings → NPU generation paths**. Each path has a separate saved checkbox and **Test** button. **Test all paths** runs eight test groups: the seven paths plus the fused unpack + scale graph used when both switches are enabled. The combined graph has its own progress and result entry, while the saved settings remain seven independent switches. Tests leave those settings unchanged. These are hooks in a source-built version of the pinned PrismML runtime, using the SyNAP-enabled TIM-VX backend; they do not delegate model arithmetic to the retrieval embedding endpoint.
 
 | Switch | Eligible NPU work | Work that stays on the CPU |
 | --- | --- | --- |
@@ -117,6 +117,8 @@ Open **Settings → NPU generation paths**. Each path has a separate saved check
 | Token selection | Argmax and softmax operations used by sampling | Top-p ordering, cumulative selection and random draws |
 
 All paths start **off**. Checking a box permits an attempt; it does not claim that the board supports the operation or that it will be faster. On a new eligible shape, live routing runs the NPU candidate and the **original optimized CPU kernel**, compares their outputs and measures the complete work, including NPU input/output transfers and staging. Three correct comparisons with at least a 3% speed improvement are required before later matching calls may use the NPU output. A wrong result, unsupported shape, device failure or slower candidate retains the CPU path. Decisions are local to that model process and are recalibrated after reload.
+
+Sampling calibration also limits the total probability error across the vocabulary. Q4 cache updates must preserve the exact packed bytes before they can be applied. The [native build and validation guide](images/cpu-v7.2.8/native/BUILD.md) describes these checks and the tested operation scopes.
 
 The panel shows NPU device calls separately from NPU outputs actually used by the model. Calibration can call the NPU while retaining the CPU output. It also shows CPU fallbacks, failures, calibration samples and the latest routing reason. Counters from a previous model process are identified as stale. The native graph cache is bounded and requires physical memory headroom before creating a graph; it cannot guarantee contiguous driver memory will be available. Failures are visible and leave the original CPU route available.
 
@@ -196,13 +198,15 @@ The NPU worker exits if `NPU_SHARED_TOKEN` (the same `BONSAI_API_KEY`) is shorte
 
 **First login:** on a new, empty `asus_bonsai_chat_auth` volume the PIN is `1140`, and you must change it at first sign-in. An existing install keeps its own PIN.
 
-## Update the board to v7.2.8
+## Install or update from the v7.2.9 release
 
-Before you start, save a copy of the current stack YAML and environment variables in Portainer.
+The release contains the `v7.2.8-native-npu` runtime image shown in Compose. Before you start, save a copy of the current stack YAML and environment variables in Portainer.
 
 ### Option A: build on an ARM64 Docker host
 
 The new v7.2.8 layer compiles the pinned SyNAP-enabled TIM-VX bridge and PrismML runtime. This needs internet, compiler memory and disk space. Loading the release archives below avoids compiling on the router. The v7.2.7 layer and CPU retrieval fallback remain part of the image chain.
+
+The Portainer upload sequence below assumes the original `v7.2.1` Bonsai and `v4` NPU images are already installed. For a clean build host, use [Build from source and releases](#build-from-source-and-releases) to build the complete image chain.
 
 1. On a computer, make the build archives from this repo:
    ```sh
@@ -232,7 +236,7 @@ The new v7.2.8 layer compiles the pinned SyNAP-enabled TIM-VX bridge and PrismML
 
 ### Option B: load the release images
 
-Download the assets from the latest release, then:
+Download all seven assets from the same [v7.2.9 release](https://github.com/Eabusham2/ASUS-AI-Board-Inference/releases/tag/v7.2.9) into one directory, including `BUILD_COMMIT`, `README.md` and `SHA256SUMS`. Use that release's README file when checking its checksums; the documentation on `main` can be updated after publication. Then run:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -316,13 +320,17 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Inference/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.9`; use a new tag for each release). Preparation creates or verifies the exact release tag before the long build. The build and publication jobs use that pinned commit even if the branch later advances; an existing tag pointing elsewhere is rejected without moving it. CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Inference/actions/workflows/release.yml) → **Run workflow** on `main`. Replace the form's default with an unused release tag: `v7.2.9` is already published. Preparation selects the current default-branch commit, then creates or verifies its exact release tag before the long build. The build and publication jobs use that pinned commit even if the branch later advances; an existing tag pointing elsewhere is rejected without moving it. CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
+
+For a publication failure before draft creation, **Re-run failed jobs** retains the successful build and its pinned commit. A fresh manual run after `main` advances needs a new tag if the earlier tag identifies the old source. An existing draft or published release is not overwritten by the workflow; inspect it before attempting a retry. A tag-triggered run also refuses to recreate a tag that was deleted while the run waited.
 
 Publication verifies the tag again and uses `gh release create --verify-tag` with the existing tag. The preparation and publication jobs have `contents: write`; compilation has read-only repository access. This follows [GitHub's documented existing-tag release flow](https://cli.github.com/manual/gh_release_create) and avoids asking the release API to create a tag at an older, unreferenced commit after workflow files have changed on `main`.
 
 **No generation or model inference runs on GitHub.** The build does not load a GGUF, construct an ONNX inference session, compile a hardware NPU graph or execute a tensor test. A dedicated CI gate checks workflow and Docker build commands for prohibited inference entrypoints. Real generation, retrieval and NPU performance tests are manual operations on the board.
 
 Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `minilm-cpu-arm64.tar.gz`, `compose.yaml`, `README.md`, `BUILD_COMMIT`, `SHA256SUMS`. Download `BUILD_COMMIT` along with the other assets before checking `SHA256SUMS`; it identifies the exact source commit used for the images.
+
+The standalone `scripts/build-images.sh` command exports the three images, Compose, README and their checksums. The GitHub release workflow adds `BUILD_COMMIT` to those exports and includes it in `SHA256SUMS`.
 
 Earlier tags: `v7.2.1` (configuration only), `v7.2.1-build.1` (v7.2.1 images) and `v7.2.2` (swap-aware images). Don't use the `v7.2.3` release: its Bonsai image passes `--mlock`, which this llama-server rejects, so the model won't start. `v7.2.3-fix.1` replaces it.
 
@@ -369,3 +377,5 @@ The v7.2.5 test rebuilds the complete source chain and exercises MTP launch argu
 The v7.2.6 tests exercise completed-versus-incomplete speed samples, repeated winner selection, cancellation and unchanged saved settings, the physical RAM floor, fast owned-process kill, NPU execution verification, authenticated API access, and emergency stops during model preflight, retrieval and graceful unload. Hardware calls are simulated in these tests; measured performance still comes from running the new Settings tests on the board.
 
 The v7.2.8 checks cover saved native paths, failed-write rollback, overlapping work, emergency cancellation before and after child launch, owned-process termination, finite JSON/progress validation, stale results, tests lasting beyond 60 seconds, privileged startup dropping to the app identity, UI conflicts and honest CPU-reference labels. Disposable child fixtures emit JSON; they perform no model or NPU work. The complete source patch and ARM64 link checks validate integration, while actual numerical compatibility and performance remain on-board tests.
+
+The release regression tests use disposable local Git repositories and fake assets to check source pinning, annotated tags, concurrent tag creation, permission failures, artifact commit mismatches and a tag changing during upload. They verify that the publication step uses an existing tag and that only preparation and publication receive repository write permission.

@@ -21,7 +21,7 @@ import threading
 
 HERE = Path(__file__).resolve().parents[1]
 IMAGES = HERE.parent
-DEFAULT_MTP = dict(enabled=True, draft_max=2, draft_min=0, probability_min=0.0, sampling='greedy')
+DEFAULT_MTP = dict(enabled=False, draft_max=2, draft_min=0, probability_min=0.0, sampling='greedy')
 CHAT = {'messages': [{'role': 'user', 'content': 'hello'}], 'stream': False}
 MEMORY = dict(total_mib=4096, available_mib=3000, usable_mib=6000,
               used_pct=27, usable_used_pct=20, swap_usable_mib=3000)

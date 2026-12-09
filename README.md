@@ -56,7 +56,7 @@ Open **Settings → Multi-token prediction (MTP)**. These options apply to all c
 
 | Control | Default | Allowed values / effect |
 | --- | --- | --- |
-| Enable MTP | On | Off passes `--spec-type none`, so no MTP draft engine is initialized |
+| Enable MTP | Off | Off passes `--spec-type none`, so no MTP draft engine is initialized |
 | Maximum draft tokens | 2 | Whole number 1–64; maximum tokens proposed at each drafting step |
 | Minimum draft tokens | 0 | Whole number 0–maximum; skip drafts shorter than this threshold |
 | Minimum draft confidence | 0 | Number 0–1; stop drafting when the most likely draft token falls below this probability; 0 disables the cutoff |
@@ -253,7 +253,7 @@ The Bonsai container's log should show:
 
 ```
 BONSAI V7.2.8 STARTED: 7.2.8-native-npu; browser uses PIN
-MTP configuration: MTP up to 2 tokens (greedy)
+MTP configuration: MTP off
 KV cache: grows with use, up to 65,536 tokens
 Model weights locked in RAM (mlock); NPU optional: 8 s timeout, skipped 300 s after a failure
 Memory guard counts RAM + swap (zram at 50%): ... MiB usable now (... MiB RAM, ... MiB swap); start needs 2100 MiB

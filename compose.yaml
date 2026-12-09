@@ -98,7 +98,7 @@ services:
       BONSAI_MLOCK: 'true'             # lock the 1.27 GB of model weights in RAM: never swapped or evicted
       BONSAI_LAZY_KV: 'true'           # KV cache takes RAM only as a chat fills it, up to BONSAI_CONTEXT
       # Initial MTP defaults. Options saved in Settings take precedence across restarts.
-      BONSAI_MTP_ENABLED: '${BONSAI_MTP_ENABLED:-true}'
+      BONSAI_MTP_ENABLED: '${BONSAI_MTP_ENABLED:-false}'
       BONSAI_MTP_DRAFT_MAX: '${BONSAI_MTP_DRAFT_MAX:-2}'
       BONSAI_MTP_DRAFT_MIN: '${BONSAI_MTP_DRAFT_MIN:-0}'
       BONSAI_MTP_PROBABILITY_MIN: '${BONSAI_MTP_PROBABILITY_MIN:-0}'

@@ -117,11 +117,11 @@ def run_benchmark(speed=None, hook=None):
 
 
 def fast_four(settings, stage, prompt, repeat):
-    if not settings['enabled']:
-        return 9.0
-    if settings['draft_max'] == 4:
+    if settings == DEFAULTS:
+        return 10.0
+    if settings['enabled'] and settings['draft_max'] == 4:
         return 14.0
-    return 10.0 if settings == DEFAULTS else 9.0
+    return 9.0
 
 
 class FakeSocket:

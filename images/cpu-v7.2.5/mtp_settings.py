@@ -7,7 +7,7 @@ import tempfile
 
 
 DEFAULTS = {
-    'enabled': True, 'draft_max': 2, 'draft_min': 0,
+    'enabled': False, 'draft_max': 2, 'draft_min': 0,
     'probability_min': 0.0, 'sampling': 'greedy',
 }
 
@@ -55,7 +55,7 @@ class MTPConfig:
         self.error = ''
         self.defaults = dict(DEFAULTS)
         try:
-            enabled = env.get('BONSAI_MTP_ENABLED', 'true').strip().lower()
+            enabled = env.get('BONSAI_MTP_ENABLED', 'false').strip().lower()
             if enabled not in ('true', 'false', '1', '0', 'on', 'off', 'yes', 'no'):
                 raise ValueError('BONSAI_MTP_ENABLED must be true or false')
             self.defaults = validate_settings({

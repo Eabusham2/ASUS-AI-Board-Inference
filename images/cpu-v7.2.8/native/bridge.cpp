@@ -261,12 +261,18 @@ bool matches(const bonsai_npu_request & r, const void * expected, const void * a
         return std::memcmp(expected, actual, bytes) == 0;
     const float * ref = static_cast<const float *>(expected), * got = static_cast<const float *>(actual);
     const bool exact = r.operation == BONSAI_NPU_PQ2_DEQUANT || r.operation == BONSAI_NPU_MULTIPLY;
+    const bool softmax = r.operation == BONSAI_NPU_SOFTMAX;
+    double probability_l1 = 0;
     for (size_t i = 0; i < bytes / sizeof(float); ++i) {
         if (!std::isfinite(ref[i]) || !std::isfinite(got[i])) return false;
         if (exact) { if (ref[i] != got[i]) return false; }
         else if (std::fabs(ref[i] - got[i]) > 2e-5f + 3e-4f * std::fabs(ref[i])) return false;
+        if (softmax) probability_l1 += std::fabs(static_cast<double>(ref[i]) - got[i]);
     }
-    return true;
+    // For normalized probabilities half the L1 distance is total variation:
+    // cap the change in probability of any token subset at 0.0001, regardless
+    // of vocabulary size. Tiny per-token errors alone can move substantial mass.
+    return !softmax || probability_l1 <= 2e-4;
 }
 } // namespace
 

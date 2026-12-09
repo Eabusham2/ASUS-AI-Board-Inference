@@ -157,7 +157,18 @@ function fireTimer(delay){const entry=[...timers.entries()].find(([,value])=>val
   resolveOld(old);await first;
   assert(context.npuPathsIsActive(),'an old GET cannot overwrite an accepted new start');
   assert.equal($('npu-paths-progress').value,'37.2');
-  finishTest();await context.refreshNpuPaths();
+  state.test={...state.test,current_path:'unpack_scale',completed:7,total:8,progress:87.5};
+  await context.readNpuPaths(false);
+  assert($('npu-paths-test-state').textContent.includes('Fused PQ2 unpack + scale'));
+  assert($('npu-paths-test-state').textContent.includes('7 / 8 tests'));
+  state.test.progress=99.9;await context.readNpuPaths(false);
+  assert.notEqual($('npu-paths-percent').textContent,'100%','do not round an unfinished test up to 100%');
+  finishTest({unpack_scale:{npu_executed:false,correct:false,passed:false,error:'No device'}});
+  await context.refreshNpuPaths();
+  const fusedRow=$('npu-paths-results').children[0];
+  assert.equal(fusedRow.children[0].textContent,'Fused PQ2 unpack + scale');
+  assert.equal(fusedRow.children[2].textContent,'Not tested');
+  assert(fusedRow.children[6].textContent.includes('No device'));
 
   loseStart=true;await $('npu-path-sign-test').onclick();
   assert(context.npuPathsIsActive(),'lost start responses retain the exclusive lock');

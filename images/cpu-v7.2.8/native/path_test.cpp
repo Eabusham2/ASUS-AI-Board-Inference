@@ -63,6 +63,10 @@ std::vector<Case> cases(const std::string & path) {
         auto & c = add(path == "unpack" ? "pq2_unpack_all_codes" : "pq2_scale_broadcast", path == "unpack" ? BONSAI_NPU_UNPACK : BONSAI_NPU_SCALE,
                       BONSAI_NPU_PQ2_DEQUANT, 4096);
         pack(c.packed, c.request.n);
+    } else if (path == "unpack_scale") {
+        auto & c = add("pq2_fused_unpack_scale", BONSAI_NPU_UNPACK | BONSAI_NPU_SCALE,
+                      BONSAI_NPU_PQ2_DEQUANT, 2560);
+        pack(c.packed, c.request.n);
     } else if (path == "sign") {
         auto & c = add("hadamard_signs", BONSAI_NPU_SIGN, BONSAI_NPU_MULTIPLY, 8192, 0, 256);
         c.a.resize(8192); fill(c.a); c.b.resize(256);

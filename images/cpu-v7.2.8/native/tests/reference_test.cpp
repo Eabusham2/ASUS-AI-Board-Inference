@@ -52,6 +52,33 @@ void policy_checks() {
     staged.output.assign(4, 999.0f);
     require(bonsai_npu_finish(&staged, expected, 16, 100, 1), "Comparison ignored staged final-copy output");
 }
+void softmax_calibration_checks() {
+    constexpr size_t n = 65536;
+    const std::vector<float> logits(n, 0.0f);
+    bonsai_npu_job job;
+    job.request = {BONSAI_NPU_ABI, BONSAI_NPU_SAMPLING, BONSAI_NPU_SOFTMAX, n, 0, 0,
+                   logits.data(), nullptr, nullptr};
+    job.key = request_key(job.request);
+    job.bytes = n * sizeof(float);
+    job.elapsed_ms = 1;
+    const float p = 1.0f / n;
+    const std::vector<float> reference(n, p); // Equal logits give exactly uniform probabilities.
+    // One representable step up and the same absolute step down: genuine
+    // rounding-scale differences, with no change in total probability mass.
+    const float step = std::nextafter(p, 1.0f) - p;
+    job.output.assign(n, p + step);
+    std::fill_n(job.output.begin(), n / 2, p - step);
+    require(bonsai_npu_finish(&job, reference.data(), job.bytes, 10, 1),
+            "Softmax calibration rejected rounding-scale differences");
+
+    job.output.assign(n, 2 * p);
+    std::fill_n(job.output.begin(), n / 2, 0.0f);
+    // Still sums to one and every absolute error is below 2e-5, but half
+    // of all probability mass moved to different tokens.
+    require(!bonsai_npu_finish(&job, reference.data(), job.bytes, 10, 1),
+            "Softmax calibration accepted a normalized distribution with half its mass moved");
+    require(!bonsai_npu_would_try(&job.request), "Incorrect softmax shape was not blocked");
+}
 void math_checks() {
     require(bonsai_npu_fp16_to_f32(0x3c00) == 1.0f, "Half 1.0 conversion");
     require(bonsai_npu_fp16_to_f32(0xbc00) == -1.0f, "Negative half conversion");
@@ -106,6 +133,7 @@ int main() {
         unsetenv("BONSAI_NPU_STATS_FILE");
         math_checks();
         policy_checks();
+        softmax_calibration_checks();
         std::cout << "Native reference math, memory bounds, copy accounting and calibration regressions passed; no NPU execution\n";
         return 0;
     } catch (const std::exception & error) {

@@ -26,7 +26,7 @@ path, iterations = sys.argv[2], int(sys.argv[4])
 mode = os.environ.get('TEST_MODE', 'ok')
 def emit(value):
     print(json.dumps(value), flush=True)
-if mode == 'hang':
+if mode == 'hang' or (path == 'unpack_scale' and mode == 'hang-fused'):
     emit({'event':'progress', 'path':path, 'completed':1, 'total':iterations, 'message':'fixture ready'})
     while True:
         time.sleep(0.1)
@@ -60,7 +60,7 @@ elif mode == 'false-nan':
     result.update(npu_executed=False, correct=False, passed=False, cpu_ms=float('nan'))
 elif mode == 'false-infinity':
     result.update(npu_executed=False, correct=False, passed=False, details={'values':[float('inf')]})
-elif mode == 'failed-device':
+elif mode == 'failed-device' or (path == 'unpack_scale' and mode == 'fail-fused'):
     result.update(npu_executed=False, correct=False, passed=False, error='Device unavailable')
 emit(result)
 if mode == 'duplicate-result':
@@ -258,6 +258,36 @@ class PathsTests(unittest.TestCase):
         loaded = npu_paths.NPUPaths(self.core, self.root / 'state', self.binary)
         self.assertEqual(loaded.test_status()['results'], result['results'])
         self.assertFalse(loaded.test_status()['running'])
+
+    def test_all_measures_fused_graph_separately_from_individual_paths(self):
+        self.mode = 'fail-fused'
+        self.control.start_test(list(npu_paths.KEYS))
+        status = self.finish()
+        self.assertEqual(status['completed'], 8)
+        self.assertEqual(status['total'], 8)
+        self.assertIn('7 of 8 tests passed; 1 failed', status['current_message'])
+        self.assertEqual(set(status['results']), {*npu_paths.KEYS, 'unpack_scale'})
+        self.assertTrue(all(status['results'][key]['passed'] for key in npu_paths.KEYS))
+        fused = status['results']['unpack_scale']
+        self.assertEqual(fused['environment']['path'], 'unpack,scale')
+        self.assertFalse(fused['passed'])
+        self.assertFalse(fused['npu_executed'])
+        self.assertIn('Device unavailable', fused['error'])
+        self.assertFalse(any(self.control.settings.values()))
+        self.assertNotIn('unpack_scale', self.control.settings)
+
+    def test_combined_progress_counts_real_work_and_supports_cancellation(self):
+        self.mode = 'hang-fused'
+        self.control.start_test(['unpack', 'scale'])
+        self.wait_for(lambda: self.control.test_status()['current_message'] == 'fixture ready',
+                      'Fused check never started')
+        status = self.control.test_status()
+        self.assertEqual((status['current_path'], status['completed'], status['total']),
+                         ('unpack_scale', 2, 3))
+        self.assertAlmostEqual(status['progress'], 100 * (2 + 1/npu_paths.ITERATIONS) / 3)
+        self.control.cancel_test()
+        status = self.finish('cancelled')
+        self.assertEqual(set(status['results']), {'unpack', 'scale'})
 
     def test_cpu_pretend_bad_events_and_failed_native_results_cannot_pass(self):
         cases = {'cpu-pretend': 'CPU fallback cannot pass', 'wrong-backend': 'identify the SyNAP backend',

@@ -102,7 +102,7 @@ Authenticated routes are `GET`/`POST /api/npu`, `GET`/`POST /api/npu/benchmark`,
 
 ## Native NPU generation paths
 
-Open **Settings → NPU generation paths**. Each path has a separate saved checkbox and **Test** button. **Test all paths** exercises all seven without changing their saved switches. These are hooks in a source-built version of the pinned PrismML runtime, using the SyNAP-enabled TIM-VX backend; they do not delegate model arithmetic to the retrieval embedding endpoint.
+Open **Settings → NPU generation paths**. Each path has a separate saved checkbox and **Test** button. **Test all paths** exercises all seven, plus the fused unpack + scale graph used when both switches are enabled, without changing their saved switches. These are hooks in a source-built version of the pinned PrismML runtime, using the SyNAP-enabled TIM-VX backend; they do not delegate model arithmetic to the retrieval embedding endpoint.
 
 | Switch | Eligible NPU work | Work that stays on the CPU |
 | --- | --- | --- |

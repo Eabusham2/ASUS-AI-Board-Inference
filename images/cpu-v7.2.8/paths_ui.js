@@ -1,6 +1,6 @@
 /* Saved path preferences, live routing evidence, and board-native reference tests. */
 const NPU_PATH_IDS=['prefill','unpack','scale','sign','activation','kv','sampling'];
-const NPU_PATH_LABELS={prefill:'Prefill matrix operations',unpack:'PQ2 weight unpacking',scale:'Scale-factor broadcast',sign:'Vector sign flips',activation:'Nonlinear activations',kv:'Q4 KV-cache row updates',sampling:'Token selection'};
+const NPU_PATH_LABELS={prefill:'Prefill matrix operations',unpack:'PQ2 weight unpacking',scale:'Scale-factor broadcast',sign:'Vector sign flips',activation:'Nonlinear activations',kv:'Q4 KV-cache row updates',sampling:'Token selection',unpack_scale:'Fused PQ2 unpack + scale'};
 let npuPathsState=null,npuPathsLoaded=false,npuPathsDirty=false,npuPathsAction='',npuPathsFailure='',npuPathsUncertain=false,npuPathsEpoch=0,npuPathsRead=null,npuPathsReadAbort=null,npuPathsTimer=null,npuPathsNeedFull=false,npuPathsChatLocked=false;
 
 function npuPathsIsActive(){return npuPathsAction==='start'||npuPathsUncertain||npuPathsState?.test?.running===true}
@@ -122,15 +122,15 @@ function paintNpuPathsTest(){
     $('npu-paths-phase').textContent=phase.charAt(0).toUpperCase()+phase.slice(1);
     const progress=npuPathsNumber(test.progress);
     if(progress===null){$('npu-paths-progress').removeAttribute('value');$('npu-paths-percent').textContent='—'}
-    else{const value=Math.max(0,Math.min(100,progress));$('npu-paths-progress').value=value;$('npu-paths-percent').textContent=Math.round(value)+'%'}
+    else{const value=Math.max(0,Math.min(100,progress));$('npu-paths-progress').value=value;$('npu-paths-percent').textContent=Math.floor(value)+'%'}
     const current=NPU_PATH_LABELS[test.current_path]||test.current_path||'';
     const completed=npuPathsNumber(test.completed),total=npuPathsNumber(test.total);
-    const count=completed!==null&&total!==null?' '+completed+' / '+total+' paths.':'';
+    const count=completed!==null&&total!==null?' '+completed+' / '+total+' tests completed.':'';
     $('npu-paths-test-state').textContent=(test.current_message||(test.running?'Native path test running.':'Tests leave your saved path settings unchanged.'))+(current?' Current path: '+current+'.':'')+count;
     $('npu-paths-elapsed').textContent='Elapsed: '+npuPathsTime(test.elapsed_seconds)+' · no overall time limit';
   }
   const table=$('npu-paths-results');table.replaceChildren();
-  for(const id of NPU_PATH_IDS){
+  for(const id of [...NPU_PATH_IDS,'unpack_scale']){
     const result=test?.results?.[id];if(!result)continue;
     const view=npuPathResult(result),row=document.createElement('tr');
     for(const value of [NPU_PATH_LABELS[id],view.hardware,view.correctness,view.cpu,view.npu,view.gain,view.outcome]){

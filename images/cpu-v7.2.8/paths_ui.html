@@ -16,7 +16,7 @@
 <div class="control-row"><button id="npu-paths-save" class="primary" disabled>Save path settings</button><button id="npu-paths-defaults" disabled>Reset to defaults</button><button id="npu-paths-reload">Reload saved</button></div>
 <p id="npu-paths-settings-state" class="small muted" role="status" aria-live="polite">Loading path settings…</p>
 <h3>Test individual paths or all paths</h3>
-<p class="small muted">Tests run synthetic tensors on this board and compare a reference CPU implementation with NPU time including transfers. A reference-test speedup does not establish a speedup in Bonsai generation: live routing separately measures the model’s optimized CPU kernel. You can test a path while its switch is off. Tests leave your path settings unchanged.</p>
+<p class="small muted">Tests run synthetic tensors on this board and compare a reference CPU implementation with NPU time including transfers. A reference-test speedup does not establish a speedup in Bonsai generation: live routing separately measures the model’s optimized CPU kernel. Test all also checks the fused PQ2 graph used when unpacking and scaling are both enabled. You can test a path while its switch is off. Tests leave your path settings unchanged.</p>
 <div class="control-row"><button id="npu-paths-test-all" disabled>Test all paths</button><button id="npu-paths-cancel" disabled>Cancel test</button><button id="npu-paths-refresh">Refresh status</button></div>
 <p class="small muted">Chat and other speed tests are unavailable while a path test runs. Tests have no overall time limit; cancel here or use Kill model now to stop them.</p>
 <div class="npu-paths-progress-label"><strong id="npu-paths-phase">Waiting for status</strong><span id="npu-paths-percent">—</span></div>

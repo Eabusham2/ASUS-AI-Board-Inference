@@ -224,6 +224,11 @@ class NPUPaths:
                 or any(type(key) is not str or key not in KEYS for key in paths)
                 or len(set(paths)) != len(paths)):
             raise ValueError('Select one or more distinct native NPU paths')
+        # The live decoder builds a third graph when both switches are on.
+        # Keep its test, progress and result separate from the seven preferences.
+        plan = tuple(paths)
+        if 'unpack' in plan and 'scale' in plan:
+            plan += ('unpack_scale',)
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             raise RuntimeError('The native NPU tester is not installed')
         with self.core.LOCK:
@@ -235,7 +240,7 @@ class NPUPaths:
             previous_job = self._test.get('job_id', 0)
             next_job = max(time.time_ns() // 1000000, (previous_job if type(previous_job) is int else 0) + 1)
             self._test = {**self._empty_test(), 'running': True, 'job_id': next_job,
-                          'phase': 'preparing', 'total': len(paths),
+                          'phase': 'preparing', 'total': len(plan),
                           'current_message': 'Preparing on-board NPU tests; saved switches stay unchanged'}
             process = self.core.STATE['proc']
             self.core.STATE['npu_benchmark_active'] = True
@@ -246,7 +251,7 @@ class NPUPaths:
             self._check()
             with self.core.LOCK:
                 self._check()
-                self._thread = threading.Thread(target=self._run, args=(tuple(paths),),
+                self._thread = threading.Thread(target=self._run, args=(plan,),
                                                 name='bonsai-npu-path-test', daemon=True)
                 self._thread.start()
         except Exception as exc:
@@ -321,7 +326,7 @@ class NPUPaths:
         self._check()
         environment = self.core.prism_env()
         environment.pop('LD_PRELOAD', None)
-        environment['BONSAI_NPU_PATHS'] = path
+        environment['BONSAI_NPU_PATHS'] = 'unpack,scale' if path == 'unpack_scale' else path
         environment.pop('BONSAI_NPU_STATS_FILE', None)
         with self.core.LOCK:
             self._check()
@@ -423,8 +428,14 @@ class NPUPaths:
             self._check()
             with self.core.LOCK:
                 self._check()
+                passed = sum(result['passed'] for result in self._test['results'].values())
+                total = self._test['total']
+                unit = 'test' if total == 1 else 'tests'
+                summary = f'{passed} of {total} {unit} passed'
+                if passed < total:
+                    summary += f'; {total - passed} failed'
                 self._test.update(phase='complete', progress=100,
-                                  current_message='Path tests finished; saved switches are unchanged')
+                                  current_message=summary + '. Saved switches are unchanged.')
         except Exception as exc:
             with self.core.LOCK:
                 cancelled = self._event.is_set() or isinstance(exc, TestCancelled)

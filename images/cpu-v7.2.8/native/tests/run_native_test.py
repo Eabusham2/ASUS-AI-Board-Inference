@@ -66,8 +66,13 @@ class NativeTests(unittest.TestCase):
         cls.harness = cls.work / 'native-harness-stub'
         common = [compiler, '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', '-pthread']
         subprocess.run(common + [str(NATIVE / 'tests/reference_test.cpp'), '-o', str(cls.reference)], check=True)
-        subprocess.run(common + ['-DBONSAI_NPU_STUB_BACKEND=1', str(NATIVE / 'bridge.cpp'),
-                                 str(NATIVE / 'path_test.cpp'), '-o', str(cls.harness)], check=True)
+        bridge = cls.work / 'stub.o'
+        subprocess.run(common + ['-DBONSAI_NPU_STUB_BACKEND=1', '-c', str(NATIVE / 'bridge.cpp'),
+                                 '-o', str(bridge)], check=True)
+        subprocess.run(common + [str(bridge), str(NATIVE / 'path_test.cpp'), '-o', str(cls.harness)], check=True)
+        cls.cases = cls.work / 'path-case-contract'
+        subprocess.run(common + [str(bridge), str(NATIVE / 'tests/path_case_test.cpp'),
+                                 '-o', str(cls.cases)], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -76,6 +81,9 @@ class NativeTests(unittest.TestCase):
     def test_reference_math_and_calibration(self):
         result = subprocess.run([str(self.reference)], check=True, capture_output=True, text=True)
         self.assertIn('no NPU execution', result.stdout)
+
+    def test_pq2_fixture_masks_match_the_individual_and_fused_graphs(self):
+        subprocess.run([str(self.cases)], check=True)
 
     def test_static_capabilities_do_not_probe_hardware(self):
         result = subprocess.run([str(self.harness), '--list'], check=True, capture_output=True, text=True)

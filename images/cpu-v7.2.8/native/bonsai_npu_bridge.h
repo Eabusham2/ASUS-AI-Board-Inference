@@ -72,14 +72,6 @@ size_t bonsai_npu_reference_size(const struct bonsai_npu_request * request);
 int bonsai_npu_reference(const struct bonsai_npu_request * request, void * output, size_t bytes);
 float bonsai_npu_fp16_to_f32(uint16_t value);
 
-/* Hooks for the existing scalar PQ2 decoder and CPU samplers. The stride and
- * field offsets let the sampler retain llama_token_data ordering and RNG. */
-int bonsai_npu_try_dequant_pq2(const void * packed, float * output, int64_t n);
-int bonsai_npu_try_argmax(const void * records, size_t n, size_t stride,
-                         size_t logit_offset, int64_t * selected);
-int bonsai_npu_try_softmax(void * records, size_t n, size_t stride,
-                          size_t logit_offset, size_t probability_offset);
-
 #ifdef __cplusplus
 }
 #endif

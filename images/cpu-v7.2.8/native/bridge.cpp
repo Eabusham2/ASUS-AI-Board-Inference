@@ -579,6 +579,22 @@ static bonsai_npu_job * compute_impl(const bonsai_npu_request * request, int for
     job->approved = !force && found != state.policies.end() && found->second.state == Policy::APPROVED;
     try {
         execute(state, *job);
+        if (request->operation == BONSAI_NPU_ARGMAX) {
+            int32_t index;
+            std::memcpy(&index, job->output.data(), sizeof(index));
+            if (index < 0 || static_cast<size_t>(index) >= request->n)
+                throw std::runtime_error("NPU argmax returned an out-of-range index");
+        } else if (!finite_array(job->output.data(), job->bytes / sizeof(float))) {
+            throw std::runtime_error("NPU output was nonfinite; original CPU result retained");
+        }
+        if (request->operation == BONSAI_NPU_SOFTMAX) {
+            double sum = 0;
+            for (float value : job->output) {
+                if (value < 0 || value > 1) throw std::runtime_error("NPU softmax returned an invalid probability");
+                sum += value;
+            }
+            if (std::fabs(sum - 1.0) > 0.001) throw std::runtime_error("NPU softmax did not normalize probabilities");
+        }
         state.each(request->paths, [&](PathStats & p) { ++p.candidates; p.compile_ms += job->compile_ms; });
         state.write();
         return job.release();

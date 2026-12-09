@@ -8,3 +8,5 @@ bonsai2-prism-guarded-arm64:v7.2.5-mtp-settings images/cpu-v7.2.5
 bonsai2-prism-guarded-arm64:v7.2.6-speed-controls images/cpu-v7.2.6
 bonsai-minilm-synap-arm64:v4 images/npu-v4
 bonsai-minilm-synap-arm64:v4.1-swap-aware images/npu-v4.1
+bonsai2-prism-guarded-arm64:v7.2.7-cpu-retrieval images/cpu-v7.2.7
+bonsai-minilm-cpu-arm64:v1.0-int8 images/minilm-cpu

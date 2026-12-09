@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cpu='bonsai2-prism-guarded-arm64:v7.2.7-cpu-retrieval'
+cpu='bonsai2-prism-guarded-arm64:v7.2.8-native-npu'
 npu='bonsai-minilm-synap-arm64:v4.1-swap-aware'
 fallback='bonsai-minilm-cpu-arm64:v1.0-int8'
 manifest=images/build-order.txt
@@ -23,10 +23,11 @@ done
 for tag in "$cpu" "$npu" "$fallback"; do
   [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" == linux/arm64 ]] || die "Incorrect image platform: $tag"
 done
-# Exercise the shipped ARM64 runtime without network, NPU or personal notes.
+# Check shipped hashes, source syntax and native dependencies without inference.
+# Run real_smoke.py manually on the board when hardware verification is wanted.
 docker run --rm --network none --read-only --cap-drop ALL --memory=224m --memory-swap=224m \
   --tmpfs /tmp:rw,size=8m,mode=1777 --entrypoint python \
-  -v "$PWD/images/minilm-cpu/tests/real_smoke.py:/test.py:ro" "$fallback" /test.py /app
+  "$fallback" /app/verify_artifacts.py /app /opt/minilm
 mkdir -p dist
 docker save "$cpu" | gzip -1 > dist/bonsai4b-arm64.tar.gz
 docker save "$npu" | gzip -1 > dist/minilm-synap-arm64.tar.gz

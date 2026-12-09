@@ -1,0 +1,10 @@
+.npu-paths-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.npu-path-card{padding:14px;border:1px solid var(--border);border-radius:10px;background:#121a27;min-width:0}
+.panel-card .npu-path-card .check{margin:0 0 10px;align-items:flex-start;font-weight:650;line-height:1.4}
+.npu-path-card .check input{margin-top:3px;flex-shrink:0}.npu-path-card p{margin:9px 0;overflow-wrap:anywhere}
+.npu-path-live{border-top:1px solid var(--border);padding-top:10px}
+.npu-paths-progress-label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;font-size:13px}
+#npu-paths-progress{display:block;width:100%;height:12px;margin:10px 0;accent-color:var(--accent)}
+.npu-paths-results{min-width:820px}.npu-paths-results td{vertical-align:top}.npu-path-result-error{display:block;margin-top:5px;color:#ffb4b8;max-width:280px;overflow-wrap:anywhere}
+#npu-paths-native,#npu-paths-capabilities,#npu-paths-error{overflow-wrap:anywhere}
+@media(max-width:650px){.npu-paths-grid{grid-template-columns:1fr}}

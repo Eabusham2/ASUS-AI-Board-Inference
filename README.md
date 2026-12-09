@@ -2,7 +2,7 @@
 
 Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64), with NPU-first MiniLM retrieval and an offline CPU fallback, deployed through Portainer.
 
-**Current version: v7.2.7.** Includes local INT8 CPU MiniLM fallback for note retrieval. Settings includes an automatic MTP speed test, a separate NPU retrieval switch and embedding speed test, and **Kill model now** with an adjustable physical-RAM floor, enabled at 25 MiB by default. MTP and NPU options persist across restarts. The existing growing KV cache (up to 65,536 tokens), locked model weights and checks that count free RAM plus swap are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
+**Current version: v7.2.8.** Adds seven independent native NPU path switches, individual/all-path hardware tests, live execution counters and CPU fallback whenever an operation is unsupported, inaccurate or slower. NPU tests have no overall time limit. GitHub builds run **no model inference or text generation**. The v7.2.7 local CPU retrieval fallback, automatic MTP tuner, immediate emergency kill, 25 MiB physical-RAM floor, growing 65,536-token KV cache and locked model weights are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
 
 ## What's in this repo
 
@@ -20,7 +20,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 
 | Setting | Value |
 | --- | --- |
-| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.7-cpu-retrieval` |
+| Bonsai image | `bonsai2-prism-guarded-arm64:v7.2.8-native-npu` |
 | CPU retrieval image | `bonsai-minilm-cpu-arm64:v1.0-int8` (224m memory limit) |
 | NPU image | `bonsai-minilm-synap-arm64:v4.1-swap-aware` |
 | Context | Up to 65,536 tokens (enforced maximum); the KV cache grows with use (`BONSAI_LAZY_KV`) |
@@ -37,6 +37,8 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 | NPU | Enabled by default, with a separate saved on/off switch; optional retrieval (`BONSAI_REQUIRE_NPU: 'false'`) |
 | NPU wait | 8 s per chat, then skipped for 300 s after a failure (`BONSAI_NPU_TIMEOUT`, `BONSAI_NPU_RETRY_SECONDS`) |
 | MTP | On; maximum 2 draft tokens, minimum 0, confidence 0, greedy sampling; adjustable in Settings |
+| Native NPU paths | Seven independent saved switches, initially off; enable and test in Settings |
+| NPU test duration | No overall limit; explicit cancellation and emergency stop remain available |
 
 ## Local CPU retrieval fallback
 
@@ -66,7 +68,7 @@ For initial defaults in Portainer, set `BONSAI_MTP_ENABLED`, `BONSAI_MTP_DRAFT_M
 
 The authenticated `GET /api/mtp` and `POST /api/mtp` routes expose the same settings. POST accepts a partial JSON object with `enabled`, `draft_max`, `draft_min`, `probability_min` and/or `sampling`, with the existing PIN session and CSRF protections. Invalid input returns 400, busy changes return 409, and a failed persistent write leaves current settings and the running model unchanged.
 
-These controls use the existing pinned PrismML runtime's [CLI options](https://github.com/PrismML-Eng/llama.cpp/blob/d7b28968306207fd176e7ff10796ccb6be607865/common/arg.cpp) and [MTP implementation](https://github.com/PrismML-Eng/llama.cpp/blob/d7b28968306207fd176e7ff10796ccb6be607865/common/speculative.cpp). Generation remains on the ARM CPU; the NPU is preferred for retrieval.
+These controls use the existing pinned PrismML runtime's [CLI options](https://github.com/PrismML-Eng/llama.cpp/blob/d7b28968306207fd176e7ff10796ccb6be607865/common/arg.cpp) and [MTP implementation](https://github.com/PrismML-Eng/llama.cpp/blob/d7b28968306207fd176e7ff10796ccb6be607865/common/speculative.cpp). The model runs on the ARM CPU with the optional measured native NPU paths described below. Retrieval has its own independent NPU switch.
 
 ## Automatic MTP speed test
 
@@ -86,17 +88,49 @@ Open **Settings → Emergency model stop**. **Kill model now** sends SIGKILL imm
 
 Automatic protection defaults to **on below 25 MiB of available physical RAM**. This uses the host's `MemAvailable` value: memory available to applications, including reclaimable cache. It does not add swap or zram credit. Set a whole-number floor from 1 to 65,536 MiB in Settings. The watchdog checks it on its regular two-second cycle, and model startup checks it before and after preflight. Killing during retrieval or preflight also cancels the pending launch, so it cannot start a replacement model after the kill.
 
-These settings are saved in `/state/emergency-settings.json`. The existing RAM-plus-swap and container guards still apply independently. Authenticated routes are `GET /api/emergency`, `POST /api/emergency` with `enabled` and/or `min_available_mib`, and `POST /api/emergency/kill` with `{}`. An emergency stop also cancels both kinds of speed test.
+These settings are saved in `/state/emergency-settings.json`. The existing RAM-plus-swap and container guards still apply independently. Authenticated routes are `GET /api/emergency`, `POST /api/emergency` with `enabled` and/or `min_available_mib`, and `POST /api/emergency/kill` with `{}`. An emergency stop also cancels MTP, embedding and native path tests. Native tests run in an owned child process group, which is killed directly; no other router service or NPU container is stopped.
 
 ## NPU switch and separate speed test
 
 Open **Settings → NPU retrieval** to enable or disable NPU use independently of MTP. Off skips both retrieval and automatic memory writes; CPU chat continues. The setting persists in `/state/npu-settings.json`, with `BONSAI_NPU_ENABLED` supplying the initial default (on). It controls Bonsai's use of the NPU worker; it does not stop the worker container or change the router's hardware power state. The worker retains its existing idle-unload behavior.
 
-The separate **NPU embedding speed test** performs a warm-up and eight varied synthetic embedding requests, with a **60-second total limit**. It verifies that the service reports real SyNAP execution and returns a valid vector, then reports request latency, NPU prediction time and embeddings per second. Warm-up is excluded from the aggregate speed results. Embedding is the NPU part used for retrieval; these numbers are not Bonsai text-generation tokens per second.
+The separate **NPU embedding speed test** performs a warm-up and eight varied synthetic embedding requests, with **no overall time limit**. It verifies that the service reports real SyNAP execution and returns a valid vector, then reports request latency, NPU prediction time and embeddings per second. Warm-up is excluded from the aggregate speed results. A stalled individual network operation still times out after 30 seconds. Embedding is the NPU part used for retrieval; these numbers are not Bonsai text-generation tokens per second.
 
 You can explicitly run the test while the NPU switch is off without enabling NPU use for chats. The test does not read or write the knowledge index. It is mutually exclusive with chat and the MTP tuner, supports cancellation, and reports failures or unavailable hardware instead of substituting CPU results. It leaves the on/off setting as you selected it.
 
 Authenticated routes are `GET`/`POST /api/npu`, `GET`/`POST /api/npu/benchmark`, and `POST /api/npu/benchmark/cancel`. The NPU configuration accepts `{"enabled":true}` or `{"enabled":false}`; test start and cancellation accept `{}`.
+
+## Native NPU generation paths
+
+Open **Settings → NPU generation paths**. Each path has a separate saved checkbox and **Test** button. **Test all paths** exercises all seven without changing their saved switches. These are hooks in a source-built version of the pinned PrismML runtime, using the SyNAP-enabled TIM-VX backend; they do not delegate model arithmetic to the retrieval embedding endpoint.
+
+| Switch | Eligible NPU work | Work that stays on the CPU |
+| --- | --- | --- |
+| Prefill matrix operations | Tiled PQ2 prompt matrix products | Transformer scheduling, unsupported/repacked layouts and exact input preparation |
+| PQ2 weight unpacking | Extracting packed two-bit codes in PQ2 row decoding, including eligible embedding lookups | Fused SIMD matrix-dot unpacking, unsupported decoder layouts and any disabled scale stage |
+| Scale-factor broadcast | Applying block scales during eligible PQ2 row decoding | Fused SIMD matrix-dot scaling, any disabled unpack stage and unsupported shapes |
+| Vector sign flips | Marked Hadamard sign-vector multiplications | Unrelated multiplication nodes |
+| Nonlinear activations | Eligible SiLU, sigmoid, softplus and SwiGLU operations | Other activations and unsupported tensor layouts |
+| Q4 KV-cache row updates | Applying exact packed row updates in small cache tiles | Quantization, allocation, index management and unsupported cache layouts |
+| Token selection | Argmax and softmax operations used by sampling | Top-p ordering, cumulative selection and random draws |
+
+All paths start **off**. Checking a box permits an attempt; it does not claim that the board supports the operation or that it will be faster. On a new eligible shape, live routing runs the NPU candidate and the **original optimized CPU kernel**, compares their outputs and measures the complete work, including NPU input/output transfers and staging. Three correct comparisons with at least a 3% speed improvement are required before later matching calls may use the NPU output. A wrong result, unsupported shape, device failure or slower candidate retains the CPU path. Decisions are local to that model process and are recalibrated after reload.
+
+The panel shows NPU device calls separately from NPU outputs actually used by the model. Calibration can call the NPU while retaining the CPU output. It also shows CPU fallbacks, failures, calibration samples and the latest routing reason. Counters from a previous model process are identified as stale. The native graph cache is bounded and requires physical memory headroom before creating a graph; it cannot guarantee contiguous driver memory will be available. Failures are visible and leave the original CPU route available.
+
+**On-board tester:** each selected path uses synthetic tensors, a discarded warm-up and twelve timed repetitions per covered operation. The progress bar advances from completed repetitions and the panel reports elapsed time, actual NPU execution, numerical checks, reference CPU time and NPU time including transfers. Initial graph compilation is shown separately. The tester uses a scalar CPU reference, so its speedup column is explicitly a **reference-test speedup**; it does not establish a Bonsai generation improvement. Live routing makes the separate comparison against the real model kernel.
+
+These tests have **no overall time limit**. **Cancel test** and **Kill model now** stop the owned native test process. Starting a path test unloads the idle model to free RAM and reserves chat and other speed tests until it finishes. Hardware errors or CPU-only builds cannot pass an NPU test. No language model or conversation is loaded by the path tester, and it does not read or write notes. Actual NPU compatibility and performance must be tested on the board; GitHub never executes these graphs.
+
+Save settings to `/state/npu-paths.json` in the existing app-state volume. Changing them unloads an idle model; the next chat uses the new preferences. Test results persist in `/state/npu-path-tests.json`, and the live model writes counters to `/state/npu-live.json`. The existing PIN and CSRF protections apply to:
+
+- `GET /api/npu/paths`: saved settings, capabilities, telemetry and the latest test state.
+- `POST /api/npu/paths`: partial Boolean settings, for example `{"prefill":true,"activation":true}`.
+- `GET /api/npu/paths/test`: progress and results.
+- `POST /api/npu/paths/test`: `{"paths":["prefill","unpack","scale","sign","activation","kv","sampling"]}` or a selected subset.
+- `POST /api/npu/paths/test/cancel`: `{}`.
+
+SDK revisions, graph selection, native build details and the distinction between CPU references and hardware execution are documented in [`native/BUILD.md`](images/cpu-v7.2.8/native/BUILD.md).
 
 ## Keeping the model in RAM
 
@@ -105,7 +139,7 @@ The model needs 1.27 GB for its weights plus a KV cache that grows with the conv
 - **Weights:** locked in RAM with `--load-mode mmap+mlock` (this PrismML llama-server build has no `--mlock` flag; the supervisor picks the option the binary's `--help` lists). They can never be swapped out or dropped and re-read from flash.
 - **KV cache (v7.2.4):** llama.cpp zero-fills the whole 64K cache when it starts and on every clear, which used to claim the full ~1.1 GiB before the first token and push it into swap (about 0.3 tokens/s). llama-server now runs with `LD_PRELOAD` of [`lazy_kv_clear.c`](images/cpu-v7.2.4/lazy_kv_clear.c), which does that zero-fill with `madvise(MADV_DONTNEED)` instead: the contents are the same zeros, but RAM is only used for the cells a chat actually fills. Short chats stay in RAM, and only very long ones grow into swap. Set `BONSAI_LAZY_KV` to `'false'` to go back to reserving the whole cache.
 
-Tested with PrismML's own llama-server at 65,536 context: working memory right after loading went from 481 MiB to 76 MiB, grew to 119 MiB over a 6,000-token chat, and replies were identical. CI runs the same test on ARM64 for every release.
+Earlier tests with PrismML's own llama-server at 65,536 context measured working memory right after loading changing from 481 MiB to 76 MiB, then growing to 119 MiB over a 6,000-token chat, with identical replies. Starting with v7.2.8, these real inference checks are manual board tests and are excluded from GitHub CI.
 
 The `/status` page reports `model_memory`: RAM, locked weights and swap used by the model. The log shows a line like this after loading, and again whenever the model's swap use changes:
 
@@ -131,6 +165,8 @@ Model data that ends up in swap is slower to use, especially on the flash swap f
 ## NPU access
 
 The board's `/dev/synap` is `crw------- root root`: only root can open it, so the NPU worker (uid 1001) failed with `E:SyNAP: init(): Failed to initialize synap device`. In `compose.yaml` the NPU container now starts as root with only `CHOWN`, `SETGID` and `SETUID`, gives group 1001 access to the container's own copy of the device node, then drops to uid 1001 with no capabilities before the worker starts. The host's `/dev/synap` is not changed.
+
+The Bonsai container now also maps `/dev/synap` for native tensor paths. Its image entrypoint grants access to uid/gid 10001 and permanently drops to that existing app identity before starting the server. Add the device mapping, `user: '0:0'` and the three startup capabilities from the updated Compose service when upgrading an existing stack. Both containers continue to use their own memory limits; the native path tester does not stop the retrieval worker or other router containers.
 
 The NPU is optional (`BONSAI_REQUIRE_NPU: 'false'`). When it works, chat uses it for retrieval. When it fails or times out, Bonsai tries local CPU MiniLM unless the fallback is disabled. If neither backend is available, optional mode still answers without local notes. Set it to `'true'` only if replies must never go out without NPU retrieval.
 
@@ -158,13 +194,13 @@ The NPU worker exits if `NPU_SHARED_TOKEN` (the same `BONSAI_API_KEY`) is shorte
 
 **First login:** on a new, empty `asus_bonsai_chat_auth` volume the PIN is `1140`, and you must change it at first sign-in. An existing install keeps its own PIN.
 
-## Update the board to v7.2.7
+## Update the board to v7.2.8
 
 Before you start, save a copy of the current stack YAML and environment variables in Portainer.
 
-### Option A: build on the board (recommended)
+### Option A: build on an ARM64 Docker host
 
-This patches the images already on the board. The v7.2.7 gateway layer builds locally on v7.2.6; the separate fallback image downloads CPU wheels plus the verified model once during build; building the older v7.2.4 layer requires internet once for its compiler stage.
+The new v7.2.8 layer compiles the pinned SyNAP-enabled TIM-VX bridge and PrismML runtime. This needs internet, compiler memory and disk space. Loading the release archives below avoids compiling on the router. The v7.2.7 layer and CPU retrieval fallback remain part of the image chain.
 
 1. On a computer, make the build archives from this repo:
    ```sh
@@ -174,7 +210,8 @@ This patches the images already on the board. The v7.2.7 gateway layer builds lo
    tar -C images/cpu-v7.2.5 -cf bonsai-cpu-v7.2.5.tar Dockerfile apply_mtp_v725.py mtp_settings.py mtp_ui.js mtp_ui.html
    tar -C images/cpu-v7.2.6 -cf bonsai-cpu-v7.2.6.tar Dockerfile apply_controls_v726.py mtp_benchmark.py benchmark_ui.js benchmark_ui.html benchmark_ui.css emergency.py emergency_patch.py emergency_ui.js emergency_ui.html npu_settings.py npu_patch.py npu_ui.js npu_ui.html
    tar -C images/cpu-v7.2.7 -cf bonsai-cpu-v7.2.7.tar Dockerfile apply_fallback.py retrieval.py
-   tar -C images/minilm-cpu -cf minilm-cpu.tar Dockerfile infer.py worker.py
+   tar -C images/cpu-v7.2.8 -cf bonsai-cpu-v7.2.8.tar Dockerfile apply_paths_v728.py embedding_patch.py npu_paths.py npu_entrypoint.py collect_sdk_deps.py paths_ui.js paths_ui.html paths_ui.css native
+   tar -C images/minilm-cpu -cf minilm-cpu.tar Dockerfile infer.py worker.py verify_artifacts.py
    tar -C images/npu-v4.1 -cf bonsai-npu-v4.1.tar Dockerfile apply_swap_npu_v41.py
    ```
 2. In Portainer, go to **Images → Build a new image** and build each one with **Upload**, in this order. Skip any image that's already on the board.
@@ -188,7 +225,8 @@ This patches the images already on the board. The v7.2.7 gateway layer builds lo
    | `bonsai-minilm-synap-arm64:v4.1-swap-aware` | `bonsai-npu-v4.1.tar` |
    | `bonsai2-prism-guarded-arm64:v7.2.7-cpu-retrieval` | `bonsai-cpu-v7.2.7.tar` |
    | `bonsai-minilm-cpu-arm64:v1.0-int8` | `minilm-cpu.tar` |
-3. Open **Stacks → (your Bonsai stack) → Editor** and add the read-only `embeddings-cpu` service, its `depends_on` entry, and the new Bonsai image tag using [`compose.yaml`](compose.yaml) as a reference. Preserve the current environment, volumes, ports, memory limits and any newer NPU or swap changes already made on the board. Keep `BONSAI_API_KEY` and `BONSAI_REMOTE_PORT` if set, and click **Update the stack**. Leave image re-pulling off: these are local images.
+   | `bonsai2-prism-guarded-arm64:v7.2.8-native-npu` | `bonsai-cpu-v7.2.8.tar` |
+3. Open **Stacks → (your Bonsai stack) → Editor**. Use [`compose.yaml`](compose.yaml) to update the Bonsai image tag and add its `/dev/synap` mapping, startup user and three startup capabilities. Preserve the read-only `embeddings-cpu` service and its dependency entry from v7.2.7; add them if upgrading from an older version. Preserve the current environment, volumes, ports, memory limits and any newer NPU or swap changes already made on the board. Keep `BONSAI_API_KEY` and `BONSAI_REMOTE_PORT` if set, then click **Update the stack**. Leave image re-pulling off: these are local images.
 
 ### Option B: load the release images
 
@@ -208,18 +246,18 @@ Or import all three archives in Portainer under **Images → Import**. Then do s
 The Bonsai container's log should show:
 
 ```
-BONSAI V7.2.7 STARTED: 7.2.7-cpu-retrieval; browser uses PIN
+BONSAI V7.2.8 STARTED: 7.2.8-native-npu; browser uses PIN
 MTP configuration: MTP up to 2 tokens (greedy)
 KV cache: grows with use, up to 65,536 tokens
 Model weights locked in RAM (mlock); NPU optional: 8 s timeout, skipped 300 s after a failure
 Memory guard counts RAM + swap (zram at 50%): ... MiB usable now (... MiB RAM, ... MiB swap); start needs 2100 MiB
 ```
 
-Then open http://192.168.50.133:18080, start the model and send a chat message. Loading takes longer than before because the weights are read fully into RAM, and afterwards the log shows a `MODEL MEMORY:` line.
+Then open http://192.168.50.133:18080. In Settings, confirm that the seven native path switches are present and initially off. Run an individual path test or **Test all paths** on the board, inspect the hardware and numerical results, then enable the paths you want to try and save. Start the model and send a chat message to gather live CPU-kernel calibration and execution counters. The model log shows a `MODEL MEMORY:` line after its weights are loaded and locked in RAM.
 
 ### Roll back
 
-To undo this update, set the Bonsai image back to `v7.2.5-mtp-settings` and update the stack. Keep the installed NPU image and all volumes. v7.2.5 reads the saved MTP settings but ignores the added emergency and NPU settings. No volume changes are involved.
+To undo this update, restore the previous stack YAML and the Bonsai image `v7.2.7-cpu-retrieval` (or the image that was running before this update). The v7.2.7 image uses uid 10001 directly, so remove the new Bonsai `user: '0:0'` override when restoring it. Keep the installed retrieval images and all volumes. Older versions ignore the new native-path files; no volume deletion is involved.
 
 ## Access
 
@@ -238,7 +276,7 @@ The secondary port can be overridden with `BONSAI_REMOTE_PORT`.
 | --- | --- | --- |
 | `asus_bonsai_models_local` | `/models` (read-only) | Model file |
 | `asus_bonsai_npu_notes` | `/data` | NPU retrieval state |
-| `asus_bonsai_chat_auth` | `/state` | Chats, PIN, sessions, MTP settings, emergency settings and NPU settings |
+| `asus_bonsai_chat_auth` | `/state` | Chats, PIN, sessions, MTP/emergency/NPU settings, native path results and telemetry |
 
 Never use `docker compose down -v` or delete these volumes as part of an update.
 
@@ -250,7 +288,7 @@ The start guard is a minimum, not a guarantee that a full 65,536-token conversat
 
 ## Build from source and releases
 
-The CPU image is built from the self-contained v7 base. v7.1 through v7.2.7 are incremental patches on top of it. The NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
+The Bonsai image is built from the self-contained v7 base. v7.1 through v7.2.8 are incremental patches on top of it. v7.2.8 replaces the model executable with the same pinned PrismML revision rebuilt with native NPU hooks. The retrieval NPU image uses the Synaptics ASTRA SDK base, and v4.1 is a patch on top of v4.
 
 | Build context | Source |
 | --- | --- |
@@ -264,10 +302,11 @@ The CPU image is built from the self-contained v7 base. v7.1 through v7.2.7 are 
 | `images/minilm-cpu/` | Private, offline INT8 CPU note search, using the original note reader |
 | `images/cpu-v7.2.7/` | NPU-first chat, separate CPU fallback and honest backend reporting |
 | `images/cpu-v7.2.6/` | Added in this repo: measured MTP tuner, NPU switch and speed test, immediate emergency stop |
+| `images/cpu-v7.2.8/` | Native SyNAP operation hooks, independent switches, on-board path tests and unlimited NPU test duration |
 | `images/npu-v4/` | Original `bonsai4b_guarded_v4_npu_bundle.zip` |
 | `images/npu-v4.1/` | Added in this repo: swap-aware NPU memory checks |
 
-The v7 image downloads the pinned PrismML ARM64 runtime (`prism-b12128-d7b2896`) from GitHub. The NPU image downloads the original MiniLM model and tokenizer. Builds need those upstream files to stay available.
+The v7 base downloads the pinned PrismML ARM64 runtime (`prism-b12128-d7b2896`) from GitHub. v7.2.8 builds that source revision with the native hooks and pinned Astra 1.8 SDK sources. The retrieval images download their MiniLM artifacts. Builds need these upstream sources and files to remain available; downloading an artifact does not run it.
 
 Build everything on an ARM64 Docker host:
 
@@ -275,7 +314,9 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.7`; use a new tag for each release). CI runs the patch, authenticated API, benchmark and cancellation tests, runs the real lazy KV and native benchmark-transport tests on ARM64, builds all twelve contexts in order, verifies the pinned runtime advertises MTP controls, checks all three final images are `linux/arm64`, runs real offline CPU note retrieval in the shipped fallback image under its memory limit, exports them with checksums and publishes the release.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.8`; use a new tag for each release). CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
+
+**No generation or model inference runs on GitHub.** The build does not load a GGUF, construct an ONNX inference session, compile a hardware NPU graph or execute a tensor test. A dedicated CI gate checks workflow and Docker build commands for prohibited inference entrypoints. Real generation, retrieval and NPU performance tests are manual operations on the board.
 
 Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `minilm-cpu-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
 
@@ -285,7 +326,11 @@ A successful CI build doesn't test the SyNAP NPU or inference on real hardware. 
 
 ## Tests
 
+These source, mock and UI checks do not load a model or execute an NPU graph:
+
 ```sh
+python3 scripts/tests/run_ci_no_inference_test.py
+python3 images/minilm-cpu/tests/run_artifact_test.py
 python3 images/cpu-v7.2.1/tests/run_patch_test.py
 python3 images/cpu-v7.2.1/tests/run_patch_variant_other.py
 python3 images/cpu-v7.2.2/tests/run_swap_patch_test.py
@@ -296,11 +341,20 @@ python3 images/cpu-v7.2.6/tests/run_benchmark_test.py
 python3 images/cpu-v7.2.6/tests/run_emergency_test.py
 python3 images/cpu-v7.2.6/tests/run_npu_controls_test.py
 python3 images/cpu-v7.2.6/tests/run_controls_patch_test.py
-# needs llama-server, a small GGUF and liblazykv.so built from lazy_kv_clear.c:
+python3 images/cpu-v7.2.7/tests/run_fallback_test.py
+python3 images/cpu-v7.2.8/tests/run_paths_test.py
+python3 images/cpu-v7.2.8/tests/run_unlimited_embedding_test.py
+python3 images/cpu-v7.2.8/tests/run_npu_entrypoint_test.py
+python3 images/cpu-v7.2.8/native/tests/run_native_test.py
+node images/cpu-v7.2.8/tests/run_paths_ui_test.js
+python3 images/npu-v4.1/tests/run_swap_npu_test.py
+```
+
+The old real inference regression scripts remain available for **manual board testing only**, using a local llama-server, disposable GGUF and the lazy KV library. They are not invoked by GitHub Actions or Docker builds:
+
+```sh
 python3 images/cpu-v7.2.4/tests/run_lazy_kv_test.py <llama.cpp bin dir> <model.gguf> <liblazykv.so>
 python3 images/cpu-v7.2.6/tests/run_runtime_benchmark_test.py <llama.cpp bin dir> <model.gguf>
-python3 images/cpu-v7.2.7/tests/run_fallback_test.py
-python3 images/npu-v4.1/tests/run_swap_npu_test.py
 ```
 
 The v7.2.2 test rebuilds the app from the original v7 → v7.1 → v7.2.1 sources, applies the swap patch and checks the start guard, watchdog, container check and startup log against the board's real memory numbers. The v7.2.3 test adds that patch and checks the weight-locking option, the model memory reporting and the NPU timeout and skip. The v4.1 test does the same for the NPU worker.
@@ -308,3 +362,5 @@ The v7.2.2 test rebuilds the app from the original v7 → v7.1 → v7.2.1 source
 The v7.2.5 test rebuilds the complete source chain and exercises MTP launch arguments, disabled-mode preflight, persistence, environment defaults, invalid input, failed writes, busy changes, PIN/CSRF protection and request reservation during retrieval/startup. It mocks the physical model and NPU calls; the Docker build separately checks the real ARM64 runtime's supported MTP flags.
 
 The v7.2.6 tests exercise completed-versus-incomplete speed samples, repeated winner selection, cancellation and unchanged saved settings, the physical RAM floor, fast owned-process kill, NPU execution verification, authenticated API access, and emergency stops during model preflight, retrieval and graceful unload. Hardware calls are simulated in these tests; measured performance still comes from running the new Settings tests on the board.
+
+The v7.2.8 checks cover saved native paths, failed-write rollback, overlapping work, emergency cancellation before and after child launch, owned-process termination, finite JSON/progress validation, stale results, tests lasting beyond 60 seconds, privileged startup dropping to the app identity, UI conflicts and honest CPU-reference labels. Disposable child fixtures emit JSON; they perform no model or NPU work. The complete source patch and ARM64 link checks validate integration, while actual numerical compatibility and performance remain on-board tests.

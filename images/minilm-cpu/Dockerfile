@@ -11,7 +11,7 @@ RUN mkdir -p /opt/minilm && cd /opt/minilm && python -c "import urllib.request a
  && echo '4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474  minilm.onnx' | sha256sum -c - \
  && echo 'be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037  tokenizer.json' | sha256sum -c -
 COPY --from=notes /app/npu_worker.py /app/notes_reader.py
-COPY infer.py worker.py /app/
+COPY infer.py worker.py verify_artifacts.py /app/
 USER 1001:1001
 ENTRYPOINT ["python", "/app/worker.py"]
 LABEL org.opencontainers.image.version="1.0-minilm-int8"

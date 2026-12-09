@@ -1,4 +1,4 @@
-# Bonsai 4B v7.2.7 — NPU-first retrieval with local CPU fallback; MTP auto tuning, separate NPU controls and an immediate physical-RAM emergency stop;
+# Bonsai 4B v7.2.8 — optional native NPU paths, on-board tensor tests and NPU-first retrieval with CPU fallback;
 # KV cache grows with use (up to 65,536 tokens); weights locked in RAM;
 # memory guards count swap (zram + swap file) as well as free RAM.
 # Built on v7.2.1 (PrismML sampling + Thinking tick); preserve every existing persistent volume.
@@ -67,11 +67,15 @@ services:
     networks: [bonnet]
 
   bonsai4b:
-    image: bonsai2-prism-guarded-arm64:v7.2.7-cpu-retrieval
+    image: bonsai2-prism-guarded-arm64:v7.2.8-native-npu
     platform: linux/arm64
     restart: unless-stopped
     init: true
     read_only: true
+    # The image entrypoint grants NPU device access and permanently drops to 10001.
+    user: '0:0'
+    devices:
+      - /dev/synap:/dev/synap
     pid: host
     depends_on: [npu, embeddings-cpu]
     tmpfs:
@@ -131,6 +135,7 @@ services:
         hard: -1
     mem_reservation: 64m
     cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
     security_opt: [no-new-privileges:true]
     networks: [bonnet]
     stop_grace_period: 20s

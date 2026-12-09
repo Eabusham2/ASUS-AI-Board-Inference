@@ -6,7 +6,7 @@ on:
       release_tag:
         description: New release tag (must not already exist)
         required: true
-        default: v7.2.7
+        default: v7.2.8
         type: string
   push:
     tags:
@@ -25,10 +25,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Run patch tests
+      - name: Verify inference-free CI and run mock patch tests
         run: |
           set -euo pipefail
-          for t in images/cpu-v7.2.1/tests/run_patch_test.py images/cpu-v7.2.1/tests/run_patch_variant_other.py \
+          for t in scripts/tests/run_ci_no_inference_test.py images/minilm-cpu/tests/run_artifact_test.py \
+                   images/cpu-v7.2.1/tests/run_patch_test.py images/cpu-v7.2.1/tests/run_patch_variant_other.py \
                    images/cpu-v7.2.2/tests/run_swap_patch_test.py images/cpu-v7.2.3/tests/run_model_in_ram_test.py \
                    images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py \
                    images/cpu-v7.2.5/tests/run_mtp_patch_test.py \
@@ -37,20 +38,17 @@ jobs:
                    images/cpu-v7.2.6/tests/run_npu_controls_test.py \
                    images/cpu-v7.2.6/tests/run_controls_patch_test.py \
                    images/npu-v4.1/tests/run_swap_npu_test.py \
-                   images/cpu-v7.2.7/tests/run_fallback_test.py; do
+                   images/cpu-v7.2.7/tests/run_fallback_test.py \
+                   images/cpu-v7.2.8/tests/run_unlimited_embedding_test.py \
+                   images/cpu-v7.2.8/tests/run_paths_test.py \
+                   images/cpu-v7.2.8/tests/run_npu_entrypoint_test.py \
+                   images/cpu-v7.2.8/tests/run_paths_patch_test.py \
+                   images/cpu-v7.2.8/native/tests/run_native_test.py; do
             python3 "$t"
           done
-      - name: Real PrismML lazy KV and benchmark transport tests (ARM64)
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/lazykv && cd /tmp/lazykv
-          curl -fsSL --retry 3 -o prism.tar.gz "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b12128-d7b2896/llama-prism-b12128-d7b2896-bin-ubuntu-arm64.tar.gz"
-          tar -xzf prism.tar.gz
-          curl -fsSL --retry 3 -o model.gguf "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf"
-          gcc -O2 -Wall -Wextra -Werror -shared -fPIC -o liblazykv.so "$GITHUB_WORKSPACE/images/cpu-v7.2.4/lazy_kv_clear.c" -ldl
-          python3 "$GITHUB_WORKSPACE/images/cpu-v7.2.4/tests/run_lazy_kv_test.py" /tmp/lazykv/llama-prism-b12128-d7b2896 /tmp/lazykv/model.gguf /tmp/lazykv/liblazykv.so
-          python3 "$GITHUB_WORKSPACE/images/cpu-v7.2.6/tests/run_runtime_benchmark_test.py" /tmp/lazykv/llama-prism-b12128-d7b2896 /tmp/lazykv/model.gguf
-      - name: Build ARM64 images and test real offline CPU retrieval
+      - name: Test native settings UI with mocked requests
+        run: node images/cpu-v7.2.8/tests/run_paths_ui_test.js
+      - name: Build ARM64 images and verify artifacts without inference
         run: bash scripts/build-images.sh
       - name: Upload Docker image archives
         uses: actions/upload-artifact@v4
@@ -90,6 +88,6 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$RELEASE_TAG" --target "$(git rev-parse HEAD)" --draft \
             --title "Bonsai 4B $RELEASE_TAG — ARM64 images" \
-            --notes "NPU-first local knowledge retrieval now falls back to a pinned INT8 MiniLM running on the CPU if SyNAP fails, times out or is cooling down. Real NPU tests remain hardware-only. CPU embeddings read the original note volume without modifying it, and the inference process exits after each lookup. Preserves v7.2.6 settings and memory guards. Includes all three ARM64 image archives, Compose and checksums. Native SyNAP operation still requires board-side verification." \
+            --notes "Adds seven independent native NPU path switches and on-board correctness and speed tests with no overall time limit. Live kernels retain automatic CPU fallback unless hardware execution is verified, numerically correct and faster. NPU embedding tests also have no overall time limit; CPU retrieval fallback, saved settings and memory guards are preserved. Includes ARM64 images, Compose and checksums. GitHub validates builds, artifacts and mocked tests without model inference or text generation. Native compatibility and speed still require testing on the router." \
             dist/bonsai4b-arm64.tar.gz dist/minilm-synap-arm64.tar.gz dist/minilm-cpu-arm64.tar.gz dist/compose.yaml dist/README.md dist/SHA256SUMS
           gh release edit "$RELEASE_TAG" --draft=false --latest

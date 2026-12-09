@@ -1,0 +1,22 @@
+<div class="panel-card" id="benchmark-panel">
+<h2>Automatic speed test</h2>
+<p class="muted">Compare your saved MTP settings with MTP off and other draft counts, then apply the fastest tested settings. The strongest candidates are checked again with longer generation samples before a winner is saved.</p>
+<p class="small muted">The test uses the generation settings currently in use and has a 10-minute budget. Chat is unavailable while it runs. Test prompts and replies are not saved in your chats. Canceling or a failed test keeps your previous MTP settings.</p>
+<div class="control-row"><button id="benchmark-start" class="primary" disabled>Start test &amp; apply fastest</button><button id="benchmark-cancel" disabled>Cancel test</button><button id="benchmark-refresh">Refresh status</button></div>
+<p id="benchmark-start-help" class="small muted">Checking whether a speed test is already running…</p>
+<div class="benchmark-progress-label"><strong id="benchmark-phase">Waiting for status</strong><span id="benchmark-percent">—</span></div>
+<progress id="benchmark-progress" max="100" aria-label="Automatic speed test progress"></progress>
+<p id="benchmark-message" class="small muted" role="status" aria-live="polite">Loading speed test status…</p>
+<p id="benchmark-error" class="error hidden" role="alert"></p>
+<dl class="benchmark-metrics">
+<div><dt>Elapsed</dt><dd id="benchmark-elapsed">—</dd></div>
+<div><dt>Budget</dt><dd id="benchmark-budget">10:00</dd></div>
+<div><dt>Current sample</dt><dd id="benchmark-tokens">—</dd></div>
+<div><dt>Live decode speed</dt><dd id="benchmark-tps">—</dd></div>
+</dl>
+<p id="benchmark-current" class="small muted">No candidate running.</p>
+<p id="benchmark-profile" class="small muted"></p>
+<p id="benchmark-outcome" class="benchmark-outcome hidden" role="status" aria-live="polite"></p>
+<div class="table-scroll"><table class="benchmark-results"><thead><tr><th>Candidate</th><th>Initial tokens/s</th><th>Confirmed tokens/s</th><th>Samples</th><th>Result</th></tr></thead><tbody id="benchmark-results"><tr><td colspan="5" class="muted">Results appear as candidates finish.</td></tr></tbody></table></div>
+<p class="small muted">Model loading and warm-up are shown in the progress above. Warm-up is excluded from the speed results. The result identifies the fastest settings tested within the budget.</p>
+</div>

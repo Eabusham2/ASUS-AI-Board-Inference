@@ -1,0 +1,10 @@
+#benchmark-panel .benchmark-progress-label{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:20px;font-size:13px}
+#benchmark-progress{display:block;width:100%;height:12px;margin:10px 0;accent-color:var(--accent)}
+.benchmark-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.benchmark-metrics>div{padding:12px;background:#121a27;border:1px solid var(--border);border-radius:9px}
+.benchmark-metrics dt{color:var(--muted);font-size:11px}
+.benchmark-metrics dd{margin:7px 0 0;font-size:17px;font-weight:650;overflow-wrap:anywhere}
+.benchmark-results td{vertical-align:top}.benchmark-candidate-settings{display:block;max-width:290px;margin-top:5px;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.benchmark-winner-row{background:#253149}.benchmark-outcome{padding:12px 14px;border:1px solid #546a98;background:#202d45;border-radius:9px}
+#benchmark-error{overflow-wrap:anywhere}
+@media(max-width:760px){.benchmark-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.benchmark-metrics dd{font-size:15px}}

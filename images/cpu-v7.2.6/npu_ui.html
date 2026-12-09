@@ -1,0 +1,14 @@
+<div class="panel-card" id="npu-settings-panel">
+<h2>NPU retrieval</h2>
+<p class="muted">The NPU creates text embeddings for semantic retrieval. Bonsai's reply generation runs on the CPU.</p>
+<label class="check"><input id="npu-enabled" type="checkbox" checked disabled> Use NPU retrieval for chats</label>
+<p class="small muted">Off stops this app's NPU requests, including automatic memory retrieval and storage. It does not power off the board's separate NPU service. This switch is saved on the router.</p>
+<div class="control-row"><button id="npu-save" class="primary" disabled>Save NPU setting</button><button id="npu-reload">Reload saved</button></div>
+<p id="npu-setting-state" class="small muted" role="status" aria-live="polite">Loading NPU setting…</p>
+<h3>NPU embedding speed test</h3>
+<p class="small muted">Measures retrieval's embedding stage with one warmup and eight varied sample texts, with a 60-second limit. Reports embedding latency and rate, not reply-generation speed. It does not read your notes or change your saved chats. You can test while retrieval is off; the switch stays off.</p>
+<div class="control-row"><button id="npu-benchmark-start" disabled>Run NPU speed test</button><button id="npu-benchmark-cancel" disabled>Stop test</button></div>
+<progress id="npu-benchmark-progress" max="8" value="0" aria-label="NPU embedding speed test progress"></progress>
+<p id="npu-benchmark-state" class="small muted" role="status" aria-live="polite">No NPU speed test has run.</p>
+<div id="npu-benchmark-results" class="hidden"><table><tbody id="npu-benchmark-metrics"></tbody></table></div>
+</div>

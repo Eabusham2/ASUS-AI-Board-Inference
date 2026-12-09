@@ -1,4 +1,5 @@
-# Bonsai 4B v7.2.5 — persistent MTP controls; KV cache grows with use (up to 65,536 tokens); weights locked in RAM;
+# Bonsai 4B v7.2.6 — MTP auto tuning, separate NPU controls and an immediate physical-RAM emergency stop;
+# KV cache grows with use (up to 65,536 tokens); weights locked in RAM;
 # memory guards count swap (zram + swap file) as well as free RAM.
 # Built on v7.2.1 (PrismML sampling + Thinking tick); preserve every existing persistent volume.
 # Needs the board swap stack (board/aiboard-swap.yml) for the extra headroom.
@@ -46,7 +47,7 @@ services:
     networks: [bonnet]
 
   bonsai4b:
-    image: bonsai2-prism-guarded-arm64:v7.2.5-mtp-settings
+    image: bonsai2-prism-guarded-arm64:v7.2.6-speed-controls
     platform: linux/arm64
     restart: unless-stopped
     init: true
@@ -64,6 +65,7 @@ services:
       BONSAI_API_KEY: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
       BONSAI_NPU_TOKEN: ${BONSAI_API_KEY:?Keep your existing internal key from Portainer}
       BONSAI_NPU_URL: http://npu:8090
+      BONSAI_NPU_ENABLED: '${BONSAI_NPU_ENABLED:-true}' # Initial default; the separate Settings toggle takes precedence
       BONSAI_REQUIRE_NPU: 'false'      # NPU retrieval is used when it works; chat never depends on it
       BONSAI_NPU_TIMEOUT: '8'          # seconds to wait for NPU retrieval before answering without it
       BONSAI_NPU_RETRY_SECONDS: '300'  # after an NPU failure, skip it this long instead of waiting every chat

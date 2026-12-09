@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cpu='bonsai2-prism-guarded-arm64:v7.2.5-mtp-settings'
+cpu='bonsai2-prism-guarded-arm64:v7.2.6-speed-controls'
 npu='bonsai-minilm-synap-arm64:v4.1-swap-aware'
 manifest=images/build-order.txt
 die() { echo "ERROR: $*" >&2; exit 1; }

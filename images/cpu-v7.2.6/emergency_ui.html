@@ -1,0 +1,12 @@
+<div class="panel-card" id="emergency-panel">
+<h2>Emergency model stop</h2>
+<p class="muted">Immediately unload Bonsai and stop its current reply, model load, or speed test.</p>
+<div class="control-row"><button id="emergency-kill" class="emergency-kill" type="button">Kill model now</button></div>
+<label class="check"><input id="emergency-enabled" type="checkbox" checked disabled> Automatically kill Bonsai when available RAM falls below the limit</label>
+<div class="settings-grid"><label>Minimum available RAM (MiB)<input id="emergency-min-ram" type="number" min="1" max="65536" step="1" value="25" aria-describedby="emergency-ram-help" disabled></label></div>
+<p id="emergency-ram-help" class="small muted">Default: 25 MiB. Uses the board's available physical RAM, including reclaimable cache; swap is excluded. Checked about every 2 seconds. The model stays unloaded until you request it again, and cannot start below this limit while automatic protection is enabled.</p>
+<p id="emergency-available" class="small muted">Available physical RAM: checking…</p>
+<p id="emergency-last-kill" class="small muted"></p>
+<p id="emergency-state" class="small muted" role="status" aria-live="polite">Loading emergency settings…</p>
+<div class="control-row"><button id="emergency-save" class="primary" type="button" disabled>Save emergency settings</button><button id="emergency-defaults" type="button" disabled>Reset to defaults</button><button id="emergency-reload" type="button">Reload saved</button></div>
+</div>

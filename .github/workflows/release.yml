@@ -6,7 +6,7 @@ on:
       release_tag:
         description: New release tag (must not already exist)
         required: true
-        default: v7.2.5
+        default: v7.2.6
         type: string
   push:
     tags:
@@ -32,10 +32,14 @@ jobs:
                    images/cpu-v7.2.2/tests/run_swap_patch_test.py images/cpu-v7.2.3/tests/run_model_in_ram_test.py \
                    images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py \
                    images/cpu-v7.2.5/tests/run_mtp_patch_test.py \
+                   images/cpu-v7.2.6/tests/run_benchmark_test.py \
+                   images/cpu-v7.2.6/tests/run_emergency_test.py \
+                   images/cpu-v7.2.6/tests/run_npu_controls_test.py \
+                   images/cpu-v7.2.6/tests/run_controls_patch_test.py \
                    images/npu-v4.1/tests/run_swap_npu_test.py; do
             python3 "$t"
           done
-      - name: Lazy KV test with the real PrismML llama-server (ARM64)
+      - name: Real PrismML lazy KV and benchmark transport tests (ARM64)
         run: |
           set -euo pipefail
           mkdir -p /tmp/lazykv && cd /tmp/lazykv
@@ -44,6 +48,7 @@ jobs:
           curl -fsSL --retry 3 -o model.gguf "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf"
           gcc -O2 -Wall -Wextra -Werror -shared -fPIC -o liblazykv.so "$GITHUB_WORKSPACE/images/cpu-v7.2.4/lazy_kv_clear.c" -ldl
           python3 "$GITHUB_WORKSPACE/images/cpu-v7.2.4/tests/run_lazy_kv_test.py" /tmp/lazykv/llama-prism-b12128-d7b2896 /tmp/lazykv/model.gguf /tmp/lazykv/liblazykv.so
+          python3 "$GITHUB_WORKSPACE/images/cpu-v7.2.6/tests/run_runtime_benchmark_test.py" /tmp/lazykv/llama-prism-b12128-d7b2896 /tmp/lazykv/model.gguf
       - name: Build CPU and NPU images
         run: bash scripts/build-images.sh
       - name: Upload Docker image archives
@@ -84,6 +89,6 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$RELEASE_TAG" --target "$(git rev-parse HEAD)" --draft \
             --title "Bonsai 4B $RELEASE_TAG — ARM64 images" \
-            --notes "Adds persistent MTP on/off, maximum/minimum draft counts, minimum draft probability and greedy/probabilistic sampling in Settings. Preserves swap-aware memory guards, locked model weights and growing KV cache. Includes both ARM64 Docker images, Compose configuration and SHA256 checksums. Model weights and persistent state are external; physical SyNAP and inference require on-board verification." \
+            --notes "Adds an automatic MTP speed test with measured progress and repeated finalist checks, a separate persistent NPU on/off control and NPU embedding speed test, and Kill model now with an adjustable physical-RAM floor (25 MiB by default). Preserves swap-aware memory guards, locked model weights and growing KV cache. Includes both ARM64 Docker images, Compose configuration and SHA256 checksums. Model weights and persistent state are external; physical SyNAP and Bonsai performance require on-board verification." \
             dist/bonsai4b-arm64.tar.gz dist/minilm-synap-arm64.tar.gz dist/compose.yaml dist/README.md dist/SHA256SUMS
           gh release edit "$RELEASE_TAG" --draft=false --latest

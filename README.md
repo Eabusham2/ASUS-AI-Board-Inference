@@ -1,8 +1,8 @@
-# ASUS-AI-Board-Infrencd
+# ASUS-AI-Board-Inference
 
 Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64), with NPU-first MiniLM retrieval and an offline CPU fallback, deployed through Portainer.
 
-**Current version: v7.2.8.** Adds seven independent native NPU path switches, individual/all-path hardware tests, live execution counters and CPU fallback whenever an operation is unsupported, inaccurate or slower. NPU tests have no overall time limit. GitHub builds run **no model inference or text generation**. The v7.2.7 local CPU retrieval fallback, automatic MTP tuner, immediate emergency kill, 25 MiB physical-RAM floor, growing 65,536-token KV cache and locked model weights are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/releases).
+**Current version: v7.2.8.** Adds seven independent native NPU path switches, individual/all-path hardware tests, live execution counters and CPU fallback whenever an operation is unsupported, inaccurate or slower. NPU tests have no overall time limit. GitHub builds run **no model inference or text generation**. The v7.2.7 local CPU retrieval fallback, automatic MTP tuner, immediate emergency kill, 25 MiB physical-RAM floor, growing 65,536-token KV cache and locked model weights are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Inference/releases).
 
 ## What's in this repo
 
@@ -314,7 +314,7 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Infrencd/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.8`; use a new tag for each release). CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Inference/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.8`; use a new tag for each release). CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
 
 **No generation or model inference runs on GitHub.** The build does not load a GGUF, construct an ONNX inference session, compile a hardware NPU graph or execute a tensor test. A dedicated CI gate checks workflow and Docker build commands for prohibited inference entrypoints. Real generation, retrieval and NPU performance tests are manual operations on the board.
 

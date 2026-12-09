@@ -50,9 +50,31 @@ else()
 
     target_include_directories(bonsai_npu_bridge SYSTEM PRIVATE
         "${BONSAI_TIMVX_INCLUDE_DIR}" "${BONSAI_OVXLIB_INCLUDE_DIR}")
-    target_link_libraries(bonsai_npu_bridge PRIVATE
+    set(BONSAI_SDK_LIBRARIES
         "${BONSAI_TIMVX_LIBRARY}" "${BONSAI_OVXLIB_LIBRARY}"
         "${BONSAI_SYNAPNB_LIBRARY}" "${BONSAI_EBG_UTILS_LIBRARY}")
+    target_link_libraries(bonsai_npu_bridge PRIVATE ${BONSAI_SDK_LIBRARIES})
+
+    # A shared bridge's PRIVATE dependencies are not part of the executable's
+    # link interface. With --as-needed, that leaves libtim-vx's own DT_NEEDED
+    # libraries unresolved when the SDK lives outside the system search path.
+    # Keep SDK headers private, but propagate the library inputs and Linux
+    # link-time search directories to every target consuming this bridge.
+    set(BONSAI_SDK_LIBRARY_DIRS)
+    foreach(sdk_library IN LISTS BONSAI_SDK_LIBRARIES)
+        get_filename_component(sdk_library_dir "${sdk_library}" DIRECTORY)
+        list(APPEND BONSAI_SDK_LIBRARY_DIRS "${sdk_library_dir}")
+        target_link_libraries(bonsai_npu_bridge INTERFACE "$<LINK_ONLY:${sdk_library}>")
+    endforeach()
+    list(REMOVE_DUPLICATES BONSAI_SDK_LIBRARY_DIRS)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        foreach(sdk_library_dir IN LISTS BONSAI_SDK_LIBRARY_DIRS)
+            target_link_options(bonsai_npu_bridge PUBLIC
+                "LINKER:-rpath-link,${sdk_library_dir}")
+        endforeach()
+    endif()
+    set_property(TARGET bonsai_npu_bridge APPEND PROPERTY
+        BUILD_RPATH "${BONSAI_SDK_LIBRARY_DIRS}")
 
     # The pinned TIM-VX build defines optional-op macros from its OVXLIB
     # manifest but does not export them with installed headers. Mirror that
@@ -70,6 +92,10 @@ add_executable(bonsai-npu-path-test path_test.cpp)
 target_link_libraries(bonsai-npu-path-test PRIVATE bonsai_npu_bridge Threads::Threads)
 set_target_properties(bonsai-npu-path-test PROPERTIES
     INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR};$ORIGIN")
+if(NOT BONSAI_NPU_STUB_BACKEND)
+    set_property(TARGET bonsai-npu-path-test APPEND PROPERTY
+        BUILD_RPATH "${BONSAI_SDK_LIBRARY_DIRS}")
+endif()
 
 install(TARGETS bonsai_npu_bridge bonsai-npu-path-test
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

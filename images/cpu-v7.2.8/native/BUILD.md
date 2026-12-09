@@ -114,6 +114,15 @@ the `/dev/synap` device mapping in the runtime container. The source recipe for
 the [shader resource layout](https://github.com/synaptics-astra/meta-synaptics/blob/5cc32c89b07c58c5d00ea6f39877f9b80cd07c46/recipes-devtools/synasdk/synasdk-synap-models_git.bb)
 installs the SL1680 `dolphin` resources without an extra `dolphin` directory.
 
+The native CMake project derives build-time SDK search directories from the
+resolved TIM-VX, OVXLIB, SyNAP, and EBG libraries. It propagates those libraries
+as link-only dependencies and supplies Linux `-rpath-link` plus build RPATHs for
+the bridge and tester. A standalone build therefore needs no extra
+`CMAKE_BUILD_RPATH` setting or `LD_LIBRARY_PATH` merely to link the tester when
+the SDK is in a non-system prefix. Installed binaries retain relative RPATHs;
+the runtime still needs the packaged SDK library directory configured through
+`ldconfig` or `LD_LIBRARY_PATH`, including the vendor libraries' dependencies.
+
 ## Native graph contract
 
 Create graphs with `Context::Create()->CreateGraph()` **without a compile-options

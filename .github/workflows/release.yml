@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: New release tag (must not already exist)
+        description: Release tag (existing tags must match the source commit)
         required: true
-        default: v7.2.8
+        default: v7.2.9
         type: string
   push:
     tags:
@@ -20,15 +20,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      sha: ${{ steps.prepare.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+      - name: Pin the release tag before building
+        id: prepare
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash scripts/prepare-release.sh
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    outputs:
+      sha: ${{ steps.images.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Verify inference-free CI and run mock patch tests
         run: |
           set -euo pipefail
-          for t in scripts/tests/run_ci_no_inference_test.py images/minilm-cpu/tests/run_artifact_test.py \
+          for t in scripts/tests/run_ci_no_inference_test.py scripts/tests/run_release_test.py \
+                   images/minilm-cpu/tests/run_artifact_test.py \
                    images/cpu-v7.2.1/tests/run_patch_test.py images/cpu-v7.2.1/tests/run_patch_variant_other.py \
                    images/cpu-v7.2.2/tests/run_swap_patch_test.py images/cpu-v7.2.3/tests/run_model_in_ram_test.py \
                    images/cpu-v7.2.4/tests/run_lazy_kv_patch_test.py \
@@ -49,7 +71,18 @@ jobs:
       - name: Test native settings UI with mocked requests
         run: node images/cpu-v7.2.8/tests/run_paths_ui_test.js
       - name: Build ARM64 images and verify artifacts without inference
-        run: bash scripts/build-images.sh
+        id: images
+        env:
+          PINNED_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          build_sha=$(git rev-parse HEAD)
+          [[ "$build_sha" == "$PINNED_SHA" ]] || { echo "Source differs from the prepared commit."; exit 1; }
+          bash scripts/build-images.sh
+          [[ "$(git rev-parse HEAD)" == "$build_sha" ]] || { echo "Source changed during the build."; exit 1; }
+          printf '%s\n' "$build_sha" > dist/BUILD_COMMIT
+          (cd dist && sha256sum BUILD_COMMIT >> SHA256SUMS)
+          echo "sha=$build_sha" >> "$GITHUB_OUTPUT"
       - name: Upload Docker image archives
         uses: actions/upload-artifact@v4
         with:
@@ -59,12 +92,14 @@ jobs:
           compression-level: 0
 
   release:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: bonsai-arm64-images
@@ -72,22 +107,17 @@ jobs:
       - name: Publish verified build assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          PINNED_SHA: ${{ needs.prepare.outputs.sha }}
+          BUILT_SHA: ${{ needs.build.outputs.sha }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]]
-          [[ "$RELEASE_TAG" != v7.2.1 ]] || { echo "Use a new tag for the binary release."; exit 1; }
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release already exists; choose a new tag."
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            git fetch origin "refs/tags/$RELEASE_TAG"
-            [[ "$(git rev-parse FETCH_HEAD^{commit})" == "$(git rev-parse HEAD)" ]] || { echo "Tag points to a different commit."; exit 1; }
-          fi
           (cd dist && sha256sum -c SHA256SUMS)
-          gh release create "$RELEASE_TAG" --target "$(git rev-parse HEAD)" --draft \
+          [[ "$BUILT_SHA" == "$PINNED_SHA" && "$(cat dist/BUILD_COMMIT)" == "$BUILT_SHA" ]] || { echo "Build artifact does not match the prepared commit."; exit 1; }
+          bash scripts/prepare-release.sh --verify "$BUILT_SHA"
+          gh release create "$RELEASE_TAG" --verify-tag --draft \
             --title "Bonsai 4B $RELEASE_TAG — ARM64 images" \
-            --notes "Adds seven independent native NPU path switches and on-board correctness and speed tests with no overall time limit. Live kernels retain automatic CPU fallback unless hardware execution is verified, numerically correct and faster. NPU embedding tests also have no overall time limit; CPU retrieval fallback, saved settings and memory guards are preserved. Includes ARM64 images, Compose and checksums. GitHub validates builds, artifacts and mocked tests without model inference or text generation. This revision also tests fused unpack + scale and rejects incorrect sampling distributions during native calibration. The fused unpack + scale graph is included in Test All, and live sampling calibration checks the total error across the probability distribution. Native compatibility and speed still require testing on the router." \
-            dist/bonsai4b-arm64.tar.gz dist/minilm-synap-arm64.tar.gz dist/minilm-cpu-arm64.tar.gz dist/compose.yaml dist/README.md dist/SHA256SUMS
+            --notes "Adds seven independent native NPU path switches and on-board correctness and speed tests with no overall time limit. Live kernels retain automatic CPU fallback unless hardware execution is verified, numerically correct and faster. NPU embedding tests also have no overall time limit; CPU retrieval fallback, saved settings and memory guards are preserved. Includes ARM64 images, Compose and checksums. GitHub validates builds, artifacts and mocked tests without model inference or text generation. This revision also tests fused unpack + scale and rejects incorrect sampling distributions during native calibration. The fused unpack + scale graph is included in Test All, and live sampling calibration checks the total error across the probability distribution. Native compatibility and speed still require testing on the router. Release v7.2.9 fixes publishing by preparing the exact source tag before the build and verifying that tag against the completed artifacts." \
+            dist/bonsai4b-arm64.tar.gz dist/minilm-synap-arm64.tar.gz dist/minilm-cpu-arm64.tar.gz dist/compose.yaml dist/README.md dist/BUILD_COMMIT dist/SHA256SUMS
+          bash scripts/prepare-release.sh --verify "$BUILT_SHA"
           gh release edit "$RELEASE_TAG" --draft=false --latest

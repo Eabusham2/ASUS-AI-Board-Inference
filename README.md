@@ -2,7 +2,9 @@
 
 Bonsai 4B (Ternary Bonsai 2 4B) chat on the ASUS GT-BE19000AI's AI Board (ARM64), with NPU-first MiniLM retrieval and an offline CPU fallback, deployed through Portainer.
 
-**Current version: v7.2.8.** Adds seven independent native NPU path switches, individual/all-path hardware tests, live execution counters and CPU fallback whenever an operation is unsupported, inaccurate or slower. NPU tests have no overall time limit. GitHub builds run **no model inference or text generation**. The v7.2.7 local CPU retrieval fallback, automatic MTP tuner, immediate emergency kill, 25 MiB physical-RAM floor, growing 65,536-token KV cache and locked model weights are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Inference/releases).
+**Runtime version: v7.2.8.** Adds seven independent native NPU path switches, individual/all-path hardware tests, live execution counters and CPU fallback whenever an operation is unsupported, inaccurate or slower. NPU tests have no overall time limit. GitHub builds run **no model inference or text generation**. The v7.2.7 local CPU retrieval fallback, automatic MTP tuner, immediate emergency kill, 25 MiB physical-RAM floor, growing 65,536-token KV cache and locked model weights are preserved. See [Releases](https://github.com/Eabusham2/ASUS-AI-Board-Inference/releases).
+
+**Release v7.2.9** also fixes publishing when `main` advances during an ARM64 build. It pins the release tag before building, checks that the tag still identifies the tested commit, and publishes using GitHub's existing-tag flow. The runtime image tag remains `v7.2.8-native-npu`.
 
 ## What's in this repo
 
@@ -314,11 +316,13 @@ Build everything on an ARM64 Docker host:
 bash scripts/build-images.sh
 ```
 
-On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Inference/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.8`; use a new tag for each release). CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
+On GitHub: [Actions → Build and release ARM64 images](https://github.com/Eabusham2/ASUS-AI-Board-Inference/actions/workflows/release.yml) → **Run workflow** on main with a new tag (default `v7.2.9`; use a new tag for each release). Preparation creates or verifies the exact release tag before the long build. The build and publication jobs use that pinned commit even if the branch later advances; an existing tag pointing elsewhere is rejected without moving it. CI runs source patch, authenticated API, mocked benchmark, cancellation and UI tests; compiles ARM64 binaries; inspects shared-library dependencies; reads static `--help`/`--list` metadata; verifies retrieval artifact hashes and package imports; checks all three final images are `linux/arm64`; and exports them with checksums before publishing.
+
+Publication verifies the tag again and uses `gh release create --verify-tag` with the existing tag. The preparation and publication jobs have `contents: write`; compilation has read-only repository access. This follows [GitHub's documented existing-tag release flow](https://cli.github.com/manual/gh_release_create) and avoids asking the release API to create a tag at an older, unreferenced commit after workflow files have changed on `main`.
 
 **No generation or model inference runs on GitHub.** The build does not load a GGUF, construct an ONNX inference session, compile a hardware NPU graph or execute a tensor test. A dedicated CI gate checks workflow and Docker build commands for prohibited inference entrypoints. Real generation, retrieval and NPU performance tests are manual operations on the board.
 
-Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `minilm-cpu-arm64.tar.gz`, `compose.yaml`, `README.md`, `SHA256SUMS`.
+Release assets: `bonsai4b-arm64.tar.gz`, `minilm-synap-arm64.tar.gz`, `minilm-cpu-arm64.tar.gz`, `compose.yaml`, `README.md`, `BUILD_COMMIT`, `SHA256SUMS`. Download `BUILD_COMMIT` along with the other assets before checking `SHA256SUMS`; it identifies the exact source commit used for the images.
 
 Earlier tags: `v7.2.1` (configuration only), `v7.2.1-build.1` (v7.2.1 images) and `v7.2.2` (swap-aware images). Don't use the `v7.2.3` release: its Bonsai image passes `--mlock`, which this llama-server rejects, so the model won't start. `v7.2.3-fix.1` replaces it.
 
@@ -330,6 +334,7 @@ These source, mock and UI checks do not load a model or execute an NPU graph:
 
 ```sh
 python3 scripts/tests/run_ci_no_inference_test.py
+python3 scripts/tests/run_release_test.py
 python3 images/minilm-cpu/tests/run_artifact_test.py
 python3 images/cpu-v7.2.1/tests/run_patch_test.py
 python3 images/cpu-v7.2.1/tests/run_patch_variant_other.py

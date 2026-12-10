@@ -68,8 +68,10 @@ jobs:
                    images/cpu-v7.2.8/native/tests/run_native_test.py; do
             python3 "$t"
           done
-      - name: Test native settings UI with mocked requests
-        run: node images/cpu-v7.2.8/tests/run_paths_ui_test.js
+      - name: Test login and native settings UI with mocked requests
+        run: |
+          node images/cpu-v7/tests/run_login_ui_test.js
+          node images/cpu-v7.2.8/tests/run_paths_ui_test.js
       - name: Build ARM64 images and verify artifacts without inference
         id: images
         env:

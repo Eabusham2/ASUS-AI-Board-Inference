@@ -1,0 +1,53 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../static/app.js'),'utf8');
+const elements=new Map();
+function element(id){
+ if(!elements.has(id))elements.set(id,{textContent:'',value:'',disabled:false,focus(){},classList:new Set(),querySelector(){return element('sign-in-button')}});
+ const el=elements.get(id);el.classList.remove=el.classList.delete;
+ el.classList.toggle=(key,on)=>on?el.classList.add(key):el.classList.delete(key);
+ return el;
+}
+const responses=[];
+const calls=[];
+const reply=(status,data)=>({status,ok:status>=200&&status<300,json:async()=>data});
+const ctx=vm.createContext({document:{getElementById:element,querySelectorAll:()=>[]},window:{},setInterval(){},fetch:async(path)=>{
+ calls.push(path);
+ assert(responses.length,'unexpected fetch '+path);
+ return await responses.shift();
+}});
+vm.runInContext(source.replace(/\nenter\(\);\s*$/,''),ctx);
+const submit=()=>element('login-form').onsubmit({preventDefault(){}});
+(async()=>{
+ element('pin').value='0000';
+ responses.push(reply(401,{error:'Incorrect PIN'}));
+ await submit();
+ assert.equal(element('auth-error').textContent,'Incorrect PIN');
+ assert.equal(element('pin').value,'');
+ element('pin').value='0000';
+ responses.push(reply(429,{error:'Too many attempts. Try again in 15 minutes.'}));
+ await submit();
+ assert.match(element('auth-error').textContent,/15 minutes/);
+ let finish;
+ responses.push(new Promise(resolve=>{finish=resolve}),reply(200,{authenticated:false}));
+ element('pin').value='1234';
+ const first=submit();
+ assert.equal(element('sign-in-button').disabled,true);
+ await submit();
+ assert.equal(calls.filter(x=>x==='/auth/login').length,3);
+ finish(reply(200,{ok:true}));
+ await first;
+ assert.match(element('auth-error').textContent,/session cookie/i);
+ assert.equal(element('sign-in-button').disabled,false);
+ element('pin-change').classList.add('hidden');
+ element('pin').value='1234';
+ responses.push(reply(200,{ok:true,must_change:true}),reply(200,{authenticated:true,must_change:true}));
+ await submit();
+ assert.equal(element('auth-error').textContent,'');
+ assert.equal(element('pin-change').classList.has('hidden'),false);
+ responses.push(reply(401,{error:'PIN login required'}));
+ await assert.rejects(ctx.req('/api/chats'),/Session expired/);
+ console.log('PIN rejection, lockout, duplicate submit, missing cookie, and session expiry passed');
+})().catch(error=>{console.error(error);process.exitCode=1});

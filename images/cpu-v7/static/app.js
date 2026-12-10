@@ -16,19 +16,29 @@ window.onpopstate=()=>route(['chat','dashboard','settings'].includes(location.pa
 async function req(path,options={}){
  const init={...options,credentials:'same-origin',headers:{'X-Bonsai-Action':'1',...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})}};
  const resp=await fetch(path,init);let data={};try{data=await resp.json()}catch(_){data={error:'HTTP '+resp.status}}
- if(resp.status===401){showLogin();throw Error('Session expired. Please sign in again.')}
+ if(resp.status===401&&path!=='/auth/login'){showLogin();throw Error('Session expired. Please sign in again.')}
  if(!resp.ok)throw Error(data.error||data.reason||`HTTP ${resp.status}`);return data;
 }
 function showLogin(){$('app').classList.add('hidden');$('pin-change').classList.add('hidden');$('auth').classList.remove('hidden');$('pin').focus()}
 function showChange(required=false){$('auth').classList.add('hidden');$('pin-change').classList.remove('hidden');$('app').classList.toggle('hidden',required);$('cancel-pin').classList.toggle('hidden',required);$('old-pin').focus()}
-async function enter(){
- try{const s=await req('/auth/status');if(!s.authenticated){showLogin();return}
+async function enter(afterLogin=false){
+ try{const s=await req('/auth/status');if(!s.authenticated){if(afterLogin)throw Error('Session cookie was not accepted. Open Bonsai directly in your browser and make sure cookies are allowed.');showLogin();return}
  $('auth').classList.add('hidden');$('app').classList.remove('hidden');if(s.must_change){showChange(true);return}
  try{opts={...DEFAULTS,...JSON.parse(localStorage.getItem('bonsai-v7-options')||'{}')}}catch(e){opts={...DEFAULTS}}
  populateSettings();await listChats();route(['chat','dashboard','settings'].includes(location.pathname.slice(1))?location.pathname.slice(1):'chat',true);refreshSystem();
- }catch(e){showLogin()}
+ }catch(e){showLogin();if(afterLogin)throw e}
 }
-$('login-form').onsubmit=async e=>{e.preventDefault();$('auth-error').textContent='';try{const s=await req('/auth/login',{method:'POST',body:JSON.stringify({pin:$('pin').value})});$('pin').value='';$('app').classList.remove('hidden');$('auth').classList.add('hidden');if(s.must_change)showChange(true);else await enter()}catch(err){$('auth-error').textContent=err.message}};
+let signingIn=false;
+$('login-form').onsubmit=async e=>{
+ e.preventDefault();if(signingIn)return;
+ const button=$('login-form').querySelector('button[type="submit"]');
+ signingIn=true;button.disabled=true;$('auth-error').textContent='';
+ try{
+  await req('/auth/login',{method:'POST',body:JSON.stringify({pin:$('pin').value})});
+  await enter(true);
+ }catch(err){showLogin();$('auth-error').textContent=err.message}
+ finally{$('pin').value='';button.disabled=false;signingIn=false}
+};
 $('change-form').onsubmit=async e=>{e.preventDefault();$('change-error').textContent='';try{await req('/auth/pin',{method:'POST',body:JSON.stringify({current:$('old-pin').value,new:$('new-pin').value})});$('old-pin').value='';$('new-pin').value='';notify('PIN updated. Sign in again.');showLogin()}catch(err){$('change-error').textContent=err.message}};
 $('cancel-pin').onclick=()=>{$('pin-change').classList.add('hidden');$('app').classList.remove('hidden')};
 $('logout').onclick=async()=>{if(busy)controller?.abort();try{await req('/auth/logout',{method:'POST'})}catch(e){}current=null;messages=[];showLogin()};

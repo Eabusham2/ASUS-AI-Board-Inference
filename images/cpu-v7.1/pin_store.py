@@ -5,6 +5,7 @@ from pathlib import Path
 
 ITERATIONS = 260_000
 SESSION_LIFE = 12 * 3600
+MAX_REMOTE_FAILURE_IPS = 4096
 
 class Store:
     def __init__(self, folder):
@@ -15,7 +16,8 @@ class Store:
         self.config = self.folder / 'auth.json'
         self.lock = threading.RLock()
         self.sessions = {}
-        self.failures = {}  # key IP -> attempts/timestamps, plus global bucket
+        self.failures = {}  # LAN IPs and a LAN-only global bucket
+        self.remote_failures = {}  # public IPs, never shared with LAN
         if not self.config.exists():
             salt = secrets.token_bytes(24)
             self._atomic(self.config, {'salt':salt.hex(), 'digest':self._derive('1140', salt),
@@ -44,19 +46,26 @@ class Store:
 
     def _trim(self,now):
         self.sessions = {k:v for k,v in self.sessions.items() if v[0] > now}
-        self.failures = {k:[x for x in v if x >= now-900] for k,v in self.failures.items()}
+        for bucket in (self.failures, self.remote_failures):
+            for key, attempts in list(bucket.items()):
+                kept = [x for x in attempts if x >= now-900]
+                if kept: bucket[key] = kept
+                else: del bucket[key]
 
-    def authenticate(self,pin,ip):
+    def authenticate(self,pin,ip,*,remote=False):
         with self.lock:
             now=time.time(); self._trim(now)
             key = 'ip:'+ip
-            if len(self.failures.get(key,[])) >= 5 or len(self.failures.get('global',[])) >= 30:
+            bucket = self.remote_failures if remote else self.failures
+            if (len(bucket.get(key,[])) >= 5 or
+                    (not remote and len(bucket.get('global',[])) >= 30) or
+                    (remote and key not in bucket and len(bucket) >= MAX_REMOTE_FAILURE_IPS)):
                 return None,'Too many attempts. Try again in 15 minutes.',429
             if not isinstance(pin,str) or not (4 <= len(pin) <= 32) or not self._check(pin):
-                self.failures.setdefault(key,[]).append(now)
-                self.failures.setdefault('global',[]).append(now)
+                bucket.setdefault(key,[]).append(now)
+                if not remote: bucket.setdefault('global',[]).append(now)
                 return None,'Incorrect PIN',401
-            self.failures.pop(key,None)
+            bucket.pop(key,None)
             # session IDs are random opaque tokens, never stored on disk.
             token=secrets.token_urlsafe(32)
             self.sessions[token]=(now+SESSION_LIFE,self.record['revision'])
@@ -87,7 +96,7 @@ class Store:
                  'revision':int(self.record['revision'])+1,'must_change':False,'pin_length':len(new)}
             self._atomic(self.config,rec)
             self.record=rec
-            self.sessions.clear();self.failures.clear()
+            self.sessions.clear();self.failures.clear();self.remote_failures.clear()
 
     def _filename(self,chatid):
         try: return self.chatdir / (str(uuid.UUID(chatid))+'.json')

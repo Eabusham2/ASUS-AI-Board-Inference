@@ -18,6 +18,7 @@ STORE = None
 COOKIE = 'bonsai_session'
 APP_VERSION = '7.1.0-pin4'
 COOKIE_SECURE = os.environ.get('BONSAI_COOKIE_SECURE','false').lower() == 'true'
+REMOTE_PROXY_IP = os.environ.get('BONSAI_REMOTE_PROXY_IP','').strip()
 PUBLIC_MODE = os.environ.get('BONSAI_PUBLIC_MODE','false').lower() == 'true'
 MAX_BODY = 240_000
 HTTPS_ENABLED = os.environ.get('BONSAI_HTTPS_ENABLE','true').lower() == 'true'
@@ -26,6 +27,22 @@ REMOTE_PORT = int(os.environ.get('BONSAI_REMOTE_PORT','58437'))
 TLS_HOST = os.environ.get('BONSAI_TLS_HOST','bonsai.local')
 
 class Gateway(core.Handler):
+    def log_request(self,code='-',size='-'):
+        if self.command == 'POST' and urlsplit(self.path).path == '/auth/login' and isinstance(code,int) and code >= 400:
+            return
+        super().log_request(code,size)
+
+    def _pin_client(self):
+        peer = self.client_address[0]
+        if REMOTE_PROXY_IP and peer == REMOTE_PROXY_IP:
+            try:
+                address = ipaddress.IPv4Address(self.headers.get('X-Bonsai-Remote-Client',''))
+                if not (address.is_unspecified or address.is_loopback or address.is_multicast):
+                    return str(address), True
+            except ValueError:
+                pass
+        return peer, False
+
     def end_headers(self):
         self.send_header('X-Bonsai-App-Version',APP_VERSION)
         self.send_header('X-Content-Type-Options','nosniff')
@@ -138,7 +155,8 @@ class Gateway(core.Handler):
                 if (PUBLIC_MODE or isinstance(self.connection,ssl.SSLSocket)) and (
                         STORE.record['must_change'] or STORE.record.get('pin_length',0)<4):
                     self._reply(403,{'error':'Change the initial PIN on your local LAN to a different 4–20 digit PIN before remote login'});return
-                token,err,code=STORE.authenticate(data.get('pin',''),self.client_address[0])
+                ip,remote=self._pin_client()
+                token,err,code=STORE.authenticate(data.get('pin',''),ip,remote=remote)
                 if err:self._reply(code,{'error':err});return
                 self._reply(200,{'ok':True,'must_change':STORE.record['must_change']},(token,43200))
             except (ValueError,TypeError) as e:self._reply(400,{'error':str(e)})

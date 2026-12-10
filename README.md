@@ -274,7 +274,7 @@ To undo this update, restore the previous stack YAML and the Bonsai image `v7.2.
 
 The secondary port can be overridden with `BONSAI_REMOTE_PORT`.
 
-**Security:** Both listeners use unencrypted HTTP. Keep them on a trusted private network, do not forward either port to the internet, and use a private VPN or an appropriately secured HTTPS proxy for remote access. The PIN, session cookies and chats can be intercepted over untrusted plaintext connections. Nothing here changes router settings.
+**Security:** Both listeners use unencrypted HTTP. Keep them on a trusted private network, do not forward either port to the internet, and use a private VPN or an appropriately secured HTTPS proxy for remote access. The PIN, session cookies and chats can be intercepted over untrusted plaintext connections. Nothing here changes router settings. For an authenticated reverse proxy, set `BONSAI_REMOTE_PROXY_IP` to its exact private IPv4 peer address and have it overwrite `X-Bonsai-Remote-Client` with the actual connection source. Do not use this setting with a proxy that passes through client-supplied headers. The remote PIN failure counters are then per IP and independent of local lockouts.
 
 ## Persistent storage
 

@@ -118,6 +118,7 @@ services:
       BONSAI_REMOTE_HTTP_INTERNAL_PORT: '8082'
       BONSAI_REMOTE_PORT: ${BONSAI_REMOTE_PORT:-58437}
       BONSAI_PUBLIC_MODE: 'false'
+      BONSAI_REMOTE_PROXY_IP: '${BONSAI_REMOTE_PROXY_IP:-}' # Optional trusted HTTPS proxy; it must overwrite X-Bonsai-Remote-Client
       BONSAI_STATE_DIR: /state
     volumes:
       - type: volume

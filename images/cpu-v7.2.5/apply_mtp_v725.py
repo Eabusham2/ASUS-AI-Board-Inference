@@ -152,8 +152,8 @@ html = replace(html, '<div class="panel-card"><h2>Generation options</h2>',
     'MTP settings panel')
 html = replace(html, '· PQ2_0 · MTP</small>',
     '· PQ2_0 · <span id="mtp-chat-badge">MTP: checking</span></small>', 'Chat MTP badge')
-html = replace(html, '· Q4 KV · MTP · 120s idle unload',
-    '· Q4 KV · <span id="mtp-summary">MTP: checking</span> · 120s idle unload', 'Model MTP summary')
+html = replace(html, '· Q4 KV · MTP · 10 min idle unload by default',
+    '· Q4 KV · <span id="mtp-summary">MTP: checking</span> · 10 min idle unload by default', 'Model MTP summary')
 js = replace(js, '\nenter();', '\n' + (HERE / 'mtp_ui.js').read_text() + '\nenter();', 'MTP controls')
 js = replace(js, "const d=await req('/status');",
     "const d=await req('/status');updateMtpSummary(d);", 'Refresh MTP status')

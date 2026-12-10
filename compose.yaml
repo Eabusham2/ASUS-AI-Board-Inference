@@ -109,7 +109,7 @@ services:
       BONSAI_ZRAM_CREDIT: '0.5'        # zram is RAM-backed: count half of its free space
       BONSAI_EMERGENCY_AVAIL_MB: '350'
       BONSAI_EMERGENCY_USED_PCT: '95'
-      BONSAI_IDLE_SECONDS: '120'
+      BONSAI_IDLE_SECONDS: '${BONSAI_IDLE_SECONDS:-600}'
       BONSAI_THREADS: '3'
       BONSAI_TOP_N: '25'
       BONSAI_COOKIE_SECURE: 'false' # Plain HTTP sessions are interceptable; do not forward before review.

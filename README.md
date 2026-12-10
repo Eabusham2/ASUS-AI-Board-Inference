@@ -35,7 +35,7 @@ Not in the repo: the model weights, chat and PIN state, and the `BONSAI_API_KEY`
 | Bonsai container memory | 2400m RAM + up to 2400m swap for the KV cache (`memswap_limit: 4800m`) |
 | NPU container memory | 400m |
 | Bonsai threads | 3 |
-| Bonsai / NPU idle unload | 120 s / 10 s |
+| Bonsai / NPU idle unload | 10 min / 10 s |
 | NPU retrieval | Enabled by default, with a separate saved on/off switch; optional retrieval (`BONSAI_REQUIRE_NPU: 'false'`); independent of the native path switches |
 | NPU wait | 8 s per chat, then skipped for 300 s after a failure (`BONSAI_NPU_TIMEOUT`, `BONSAI_NPU_RETRY_SECONDS`) |
 | MTP | On; maximum 2 draft tokens, minimum 0, confidence 0, greedy sampling; adjustable in Settings |

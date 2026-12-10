@@ -18,8 +18,8 @@ import threading
 
 HERE = Path(__file__).resolve().parents[1]
 IMAGES = HERE.parent
-DEFAULTS = dict(enabled=False, draft_max=2, draft_min=0,
-                probability_min=0, sampling='greedy')
+DEFAULTS = dict(enabled=False, draft_max=2, draft_min=2,
+                probability_min=0, sampling='probabilistic')
 CUSTOM = dict(enabled=True, draft_max=7, draft_min=2,
               probability_min=0.65, sampling='probabilistic')
 ENV_KEYS = ('ENABLED', 'DRAFT_MAX', 'DRAFT_MIN', 'PROBABILITY_MIN', 'SAMPLING')
@@ -91,6 +91,10 @@ with tempfile.TemporaryDirectory() as tmp:
     args = s.model_args('/bin/llama-server')
     assert args[args.index('--spec-type') + 1] == 'none', 'new installs use CPU decoding without drafts'
     assert not any(a.startswith('--spec-draft-') for a in args)
+    default_drafts = sys.modules['mtp_settings'].mtp_cli_args({**DEFAULTS, 'enabled': True})
+    for flag, value in [('--spec-draft-n-max', '2'), ('--spec-draft-n-min', '2'),
+                        ('--spec-draft-sampling', 'probabilistic')]:
+        assert default_drafts[default_drafts.index(flag) + 1] == value
     assert args[args.index('-c') + 1] == '65536'
     assert args[args.index('--cache-type-k') + 1] == 'q4_0'
     assert '--load-mode' in args and s.COUNT_SWAP, 'prior memory fixes must remain'

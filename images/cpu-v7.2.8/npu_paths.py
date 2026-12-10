@@ -33,7 +33,7 @@ PATHS = (
      'description': 'Argmax and softmax acceleration; top-p ordering, cumulative selection and randomness stay on the CPU.'},
 )
 KEYS = tuple(item['id'] for item in PATHS)
-DEFAULTS = dict.fromkeys(KEYS, False)
+DEFAULTS = {key: key == 'prefill' for key in KEYS}
 ITERATIONS = 12
 MAX_LINE_BYTES = 65536
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
@@ -106,6 +106,7 @@ class NPUPaths:
         except FileNotFoundError:
             pass
         except (ValueError, TypeError, OSError, UnicodeError) as exc:
+            self.settings = dict.fromkeys(KEYS, False)
             self.error = 'Could not load NPU path settings; all paths are off: ' + str(exc)
         try:
             report = read_json(self.report_path)

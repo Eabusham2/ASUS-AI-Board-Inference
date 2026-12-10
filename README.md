@@ -58,9 +58,9 @@ Open **Settings → Multi-token prediction (MTP)**. These options apply to all c
 | --- | --- | --- |
 | Enable MTP | Off | Off passes `--spec-type none`, so no MTP draft engine is initialized |
 | Maximum draft tokens | 2 | Whole number 1–64; maximum tokens proposed at each drafting step |
-| Minimum draft tokens | 0 | Whole number 0–maximum; skip drafts shorter than this threshold |
+| Minimum draft tokens | 2 | Whole number 0–maximum; skip drafts shorter than this threshold |
 | Minimum draft confidence | 0 | Number 0–1; stop drafting when the most likely draft token falls below this probability; 0 disables the cutoff |
-| Draft sampling | Greedy | Greedy chooses the most likely draft tokens; probabilistic samples drafts using generation temperature and verifies by rejection sampling |
+| Draft sampling | Probabilistic | Greedy chooses the most likely draft tokens; probabilistic samples drafts using generation temperature and verifies by rejection sampling |
 
 Click **Save MTP settings** to persist changes. An idle model is unloaded, and your next chat loads it with the new settings. Saving different settings during a reply or model startup is refused; the reply continues. Switching MTP off keeps your draft settings for later. Increasing the count is not a guarantee of higher speed: the model still has to verify the draft tokens. The 64-token limit is an app bound, not an upstream runtime limit.
 
@@ -116,7 +116,7 @@ Open **Settings → NPU generation paths**. Each path has a separate saved check
 | Q4 KV-cache row updates | Applying exact packed row updates in small cache tiles | Quantization, allocation, index management and unsupported cache layouts |
 | Token selection | Argmax and softmax operations used by sampling | Top-p ordering, cumulative selection and random draws |
 
-All paths start **off**. Checking a box permits an attempt; it does not claim that the board supports the operation or that it will be faster. On a new eligible shape, live routing runs the NPU candidate and the **original optimized CPU kernel**, compares their outputs and measures the complete work, including NPU input/output transfers and staging. Three correct comparisons with at least a 3% speed improvement are required before later matching calls may use the NPU output. A wrong result, unsupported shape, device failure or slower candidate retains the CPU path. Decisions are local to that model process and are recalibrated after reload.
+On a fresh install, **Prefill matrix operations** starts on; the other native generation paths start off. Saved switches are preserved. Enabling a path permits an attempt; it does not claim that the board supports the operation or that it will be faster. On a new eligible shape, live routing runs the NPU candidate and the **original optimized CPU kernel**, compares their outputs and measures the complete work, including NPU input/output transfers and staging. Three correct comparisons with at least a 3% speed improvement are required before later matching calls may use the NPU output. A wrong result, unsupported shape, device failure or slower candidate retains the CPU path. Decisions are local to that model process and are recalibrated after reload.
 
 Sampling calibration also limits the total probability error across the vocabulary. Q4 cache updates must preserve the exact packed bytes before they can be applied. The [native build and validation guide](images/cpu-v7.2.8/native/BUILD.md) describes these checks and the tested operation scopes.
 

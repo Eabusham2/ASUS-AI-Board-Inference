@@ -7,8 +7,8 @@ import tempfile
 
 
 DEFAULTS = {
-    'enabled': False, 'draft_max': 2, 'draft_min': 0,
-    'probability_min': 0.0, 'sampling': 'greedy',
+    'enabled': False, 'draft_max': 2, 'draft_min': 2,
+    'probability_min': 0.0, 'sampling': 'probabilistic',
 }
 
 
@@ -61,9 +61,9 @@ class MTPConfig:
             self.defaults = validate_settings({
                 'enabled': enabled in ('true', '1', 'on', 'yes'),
                 'draft_max': int(env.get('BONSAI_MTP_DRAFT_MAX', '2')),
-                'draft_min': int(env.get('BONSAI_MTP_DRAFT_MIN', '0')),
+                'draft_min': int(env.get('BONSAI_MTP_DRAFT_MIN', '2')),
                 'probability_min': float(env.get('BONSAI_MTP_PROBABILITY_MIN', '0')),
-                'sampling': env.get('BONSAI_MTP_SAMPLING', 'greedy').strip().lower(),
+                'sampling': env.get('BONSAI_MTP_SAMPLING', 'probabilistic').strip().lower(),
             })
         except (ValueError, TypeError, OverflowError) as exc:
             self.error = 'Invalid MTP environment settings; using built-in defaults: ' + str(exc)

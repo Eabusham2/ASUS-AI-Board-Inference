@@ -76,7 +76,8 @@ with tempfile.TemporaryDirectory() as directory:
     s.top_processes = lambda: []
     s.container_mem = lambda: None
     assert s.NPU_PATHS.__class__.__name__ == 'NPUPaths'
-    assert not any(s.NPU_PATHS.settings.values())
+    assert s.NPU_PATHS.settings == {key: key == 'prefill' for key in s.NPU_PATHS.settings}
+    assert s.prism_env()['BONSAI_NPU_PATHS'] == 'prefill'
     assert s.NPU_PATHS.status()['test']['limit_seconds'] is None
     gateway = importlib.import_module('authchat')
     gateway.APP = app / 'static'

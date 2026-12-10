@@ -100,9 +100,9 @@ services:
       # Initial MTP defaults. Options saved in Settings take precedence across restarts.
       BONSAI_MTP_ENABLED: '${BONSAI_MTP_ENABLED:-false}'
       BONSAI_MTP_DRAFT_MAX: '${BONSAI_MTP_DRAFT_MAX:-2}'
-      BONSAI_MTP_DRAFT_MIN: '${BONSAI_MTP_DRAFT_MIN:-0}'
+      BONSAI_MTP_DRAFT_MIN: '${BONSAI_MTP_DRAFT_MIN:-2}'
       BONSAI_MTP_PROBABILITY_MIN: '${BONSAI_MTP_PROBABILITY_MIN:-0}'
-      BONSAI_MTP_SAMPLING: '${BONSAI_MTP_SAMPLING:-greedy}'
+      BONSAI_MTP_SAMPLING: '${BONSAI_MTP_SAMPLING:-probabilistic}'
       BONSAI_CONTEXT: '65536'          # maximum context; enforced: the app refuses any other value
       BONSAI_MIN_START_MB: '2100'      # free RAM + free swap needed to load; the app refuses < 1700
       BONSAI_COUNT_SWAP: 'true'        # 'false' = original RAM-only checks

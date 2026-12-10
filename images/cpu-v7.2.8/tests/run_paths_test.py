@@ -130,7 +130,7 @@ class PathsTests(unittest.TestCase):
         return status
 
     def test_saved_switches_validation_and_stable_environment_selection(self):
-        self.assertEqual(self.control.settings, dict.fromkeys(npu_paths.KEYS, False))
+        self.assertEqual(self.control.settings, {key: key == 'prefill' for key in npu_paths.KEYS})
         result = self.control.configure({'sampling': True, 'unpack': True, 'prefill': True})
         self.assertEqual(self.control.enabled_csv(), 'prefill,unpack,sampling')
         self.assertFalse(result['busy'])
@@ -144,6 +144,12 @@ class PathsTests(unittest.TestCase):
         self.assertEqual(self.control.path.read_bytes(), before)
         self.control.configure({})
         self.core.stop_model.assert_called_once()
+
+    def test_existing_prefill_off_preference_is_preserved(self):
+        self.control.configure({'prefill': False})
+        loaded = npu_paths.NPUPaths(self.core, self.root / 'state', self.binary)
+        self.assertEqual(loaded.enabled_csv(), '')
+        self.assertTrue(loaded.defaults['prefill'])
 
     def test_invalid_saved_settings_use_safe_defaults_and_can_be_repaired(self):
         self.control.path.parent.mkdir(parents=True)
@@ -207,9 +213,9 @@ class PathsTests(unittest.TestCase):
         before = self.control.path.read_bytes()
         with patch.object(npu_paths, 'atomic_json', side_effect=OSError('storage full')):
             with self.assertRaisesRegex(OSError, 'storage full'):
-                self.control.configure({'prefill': True})
+                self.control.configure({'prefill': False})
         self.assertEqual(self.control.path.read_bytes(), before)
-        self.assertFalse(self.control.settings['prefill'])
+        self.assertTrue(self.control.settings['prefill'])
         self.core.stop_model.assert_not_called()
         self.assertEqual(self.core.STATE['requests'], 0)
         self.assertFalse(self.core.STATE['settings_changing'])
@@ -219,9 +225,9 @@ class PathsTests(unittest.TestCase):
         before = self.control.path.read_bytes()
         self.core.stop_model.side_effect = RuntimeError('model did not stop')
         with self.assertRaisesRegex(RuntimeError, 'model did not stop'):
-            self.control.configure({'prefill': True})
+            self.control.configure({'prefill': False})
         self.assertEqual(self.control.path.read_bytes(), before)
-        self.assertFalse(self.control.settings['prefill'])
+        self.assertTrue(self.control.settings['prefill'])
         self.assertEqual(self.core.STATE['requests'], 0)
 
     def test_rollback_write_failure_still_restores_memory_and_reports_disk_error(self):
@@ -236,8 +242,8 @@ class PathsTests(unittest.TestCase):
             original(path, value)
         with patch.object(npu_paths, 'atomic_json', side_effect=writer):
             with self.assertRaises((OSError, RuntimeError)):
-                self.control.configure({'prefill': True})
-        self.assertFalse(self.control.settings['prefill'])
+                self.control.configure({'prefill': False})
+        self.assertTrue(self.control.settings['prefill'])
         self.assertIn('rollback storage full', self.control.error)
         self.assertEqual(self.core.STATE['requests'], 0)
 
@@ -247,7 +253,7 @@ class PathsTests(unittest.TestCase):
         self.assertEqual(result['completed'], 2)
         self.assertEqual(result['progress'], 100)
         self.assertIsNone(result['limit_seconds'])
-        self.assertFalse(any(self.control.settings.values()))
+        self.assertEqual(self.control.settings, npu_paths.DEFAULTS)
         for key in ('prefill', 'sampling'):
             measured = result['results'][key]
             self.assertTrue(measured['npu_executed'] and measured['correct'] and measured['passed'])
@@ -273,7 +279,7 @@ class PathsTests(unittest.TestCase):
         self.assertFalse(fused['passed'])
         self.assertFalse(fused['npu_executed'])
         self.assertIn('Device unavailable', fused['error'])
-        self.assertFalse(any(self.control.settings.values()))
+        self.assertEqual(self.control.settings, npu_paths.DEFAULTS)
         self.assertNotIn('unpack_scale', self.control.settings)
 
     def test_combined_progress_counts_real_work_and_supports_cancellation(self):
